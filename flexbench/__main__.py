@@ -7,6 +7,7 @@
   python -m flexbench ingest         after the real dye run: run log + plate values -> sim-to-real report
   python -m flexbench robot status   Flex HTTP API: status, runs, watch, pull (read-only); upload, start, pause, stop
   python -m flexbench twin           export the digital twin's data (twin/data/*.json)
+  python -m flexbench engine-check   each protocol through the Opentrons engine vs what the twin replays
 
 Modules with their own commands:
   python -m flexbench.benchsheet     Thursday bench sheet -> bench/thursday_dye_run.html
@@ -234,6 +235,29 @@ def cmd_twin(a) -> int:
     return 0
 
 
+def cmd_engine_check(a) -> int:
+    from . import engine
+    t0 = time.time()
+    rows = engine.check_all(pathlib.Path(a.dir), lift_mm=a.lift, only=a.only)
+    if not rows:
+        print(f"no protocol matches {a.only!r}")
+        return 1
+    for r in rows:
+        lift = f", heights +{r['lift_mm']:g} mm: {'match' if not r['lift_diffs'] else 'DIFFER'}" if r["lift_mm"] else ""
+        print(f"{'ok ' if r['ok'] else 'BAD'} {r['protocol']:28s} {r['engine_commands']:4d} engine commands, "
+              f"{r['engine_strokes']:4d} vs {r['twin_strokes']:4d} strokes, {len(r['diffs'])} differ{lift}; "
+              f"step comments {'in order' if r['groups_match'] else 'OUT OF ORDER'}; "
+              f"run log splits into {len(r['ingest_steps'])} step{'' if len(r['ingest_steps']) == 1 else 's'}"
+              f"{'' if r['ingest_ok'] else ' (NOT the plan steps)'}")
+        for d in (r["diffs"] + r["lift_diffs"])[:5]:
+            print(f"      stroke {d['index']}: engine {d['engine']}  twin {d['twin']}")
+    if a.json:
+        pathlib.Path(a.json).write_text(json.dumps(rows, indent=1, default=list))
+    bad = sum(not r["ok"] for r in rows)
+    print(f"{len(rows) - bad} of {len(rows)} protocols: the twin replays the engine's commands ({time.time() - t0:.0f} s)")
+    return 1 if bad else 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="flexbench", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -278,6 +302,12 @@ def main(argv=None) -> int:
     t = sub.add_parser("twin", help="export the digital twin's data (twin/data/*.json)")
     t.add_argument("--out", default=str(ROOT / "twin" / "data"))
     t.set_defaults(fn=cmd_twin)
+    e = sub.add_parser("engine-check", help="each protocol through the Opentrons engine vs what the twin replays")
+    e.add_argument("--dir", default=str(ROOT / "protocols"), help="folder of rendered protocols (default: protocols/)")
+    e.add_argument("--lift", type=float, default=1.5, help="also check with Raise heights set to this (mm; 0 to skip)")
+    e.add_argument("--only", help="only protocol files whose name contains this, e.g. dye")
+    e.add_argument("--json", help="also write the rows to this JSON file")
+    e.set_defaults(fn=cmd_engine_check)
     from . import robot    # Flex HTTP API commands: python -m flexbench robot --help
     robot.add_parser(sub)
     a = ap.parse_args(argv)

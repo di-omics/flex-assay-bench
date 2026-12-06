@@ -153,7 +153,7 @@ class Sim:
                 continue
             if op["op"] == "pause":
                 self.snapshots[op["step"]] = {f"{lw}:{w}": (x.vol, dict(x.s)) for (lw, w), x in self.W.items()}
-                self._log("waitForResume", {"message": op["text"][:80], "step": op["step"]}, 0.0)
+                self._log("waitForResume", {"message": op["text"], "step": op["step"]}, 0.0)
                 if op.get("minutes"):
                     self.t += op["minutes"] * 60.0   # off-deck time, not robot time
                 continue

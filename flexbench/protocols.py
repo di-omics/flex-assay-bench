@@ -78,6 +78,11 @@ def _seconds_for_days(plan: dict, days) -> float:
     return round(s.robot_seconds(), 1)
 
 
+def file_name(assay: str, fmt: str, pip: str, part: str = "") -> str:
+    """The protocol file a SPECS entry is written to, e.g. dye_96_p1000_deepwell.py."""
+    return f"{assay}_{fmt}_{pip}{'_' + part if part else ''}.py"
+
+
 def render_all(out_dir: pathlib.Path, ot_sim: bool = True, specs=SPECS) -> list[dict]:
     out = []
     plans: dict = {}
@@ -85,7 +90,7 @@ def render_all(out_dir: pathlib.Path, ot_sim: bool = True, specs=SPECS) -> list[
         key = (assay, fmt, pip, tuple(sorted(extra.items())))
         if key not in plans:
             plans[key] = build(Config(assay=assay, fmt=fmt, pipette=pip, **extra))
-        name = f"{assay}_{fmt}_{pip}{'_' + part if part else ''}.py"
+        name = file_name(assay, fmt, pip, part)
         day_part = part if part.startswith("day") else ""
         out.append(write_protocol(plans[key], out_dir / name, days=days, part=day_part, ot_sim=ot_sim))
     return out

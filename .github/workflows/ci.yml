@@ -45,6 +45,10 @@ jobs:
       - name: Render and simulate
         # exits non-zero if any protocol fails opentrons_simulate or has a blocking plan check
         run: python -m flexbench render-all --out "$RUNNER_TEMP/protocols"
+      - name: Engine commands vs the twin
+        # opentrons analyze on every committed protocol, as written and with heights raised 1.5 mm;
+        # exits non-zero if any stroke differs from what the simulator (and the twin) replays
+        run: python -m flexbench engine-check
       - name: Show the manifest
         if: always()
         run: cat "$RUNNER_TEMP/protocols/manifest.json" || true

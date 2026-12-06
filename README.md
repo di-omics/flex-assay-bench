@@ -13,10 +13,13 @@ any biology.
 ## Status
 
 - All 10 protocols pass `opentrons_simulate` (opentrons 10.1.0). None has run on a robot yet.
+- For all 10, the commands the Opentrons engine produces (`opentrons analyze`) match the
+  simulator's strokes, which the twin replays, one for one, also with heights raised
+  1.5 mm (`engine-check`, run in CI).
 - The simulator, the benchmark cases and the camera are simulated. Water results and biology
   results are kept apart.
 - Model runs (for example Claude Opus 5.5) are wired in but have not been run.
-- 395 tests (`python -m pytest`), about 70 s; `-m "not slow"` skips the simulator checks.
+- 404 tests (`python -m pytest`), about 80 s; `-m "not slow"` skips the simulator checks.
 
 ## Quick start
 
@@ -42,6 +45,7 @@ built-in policies on 16 simulated IP-One cases and writes `out/report.html`.
 | `python -m flexbench ingest` | after the real dye run: run log and plate values vs the plan |
 | `python -m flexbench robot ...` | Flex HTTP API: status, runs, watch, pull; gated upload and start |
 | `python -m flexbench twin` | export the digital twin's data to `twin/data/` |
+| `python -m flexbench engine-check` | every protocol through the Opentrons engine vs what the twin replays |
 | `python -m flexbench.benchsheet` | the bench sheet for the dye run, `bench/thursday_dye_run.html` |
 | `python -m flexbench.photo` | top-down plate photo to a Well,value CSV |
 | `python -m flexbench.plr_flex` | run a plan through PyLabRobot (untested on hardware) |
@@ -105,6 +109,16 @@ protocol has a clean run and runs with one missed transfer; the dye check marks 
 and "Show what happened" reveals the hidden fault. Data: `python -m flexbench twin`. To view it
 locally: `python -m http.server -d twin 8000`, then open `http://localhost:8000/#dye_plate`.
 
+`python -m flexbench engine-check` runs each protocol file through the Opentrons protocol engine
+(`opentrons analyze`, the engine the Flex runs) and lines its commands up with the simulator's
+events, which the twin replays. It checks every tip pickup and drop; every aspirate and dispense
+(labware, well, volume, flow rate, height above the well bottom, push-out); every mix (well,
+volume, cycles); every pause; and the order of the step comments. It runs each file again with
+"Raise heights (mm)" at 1.5 and checks that every height rises by exactly that much. It also reads
+the engine's commands as a run log, to check that `ingest` splits them into the plan's steps. This
+shows the twin replays what the robot will be sent. It says nothing about how the liquid behaves,
+or where the labware really sits; the dyed-water run checks those.
+
 ## The dyed-water run
 
 11-point 2-fold dilution of blue food dye in water, 8 replicate rows, a water blank in column 12,
@@ -141,7 +155,8 @@ CSVs and plate-reader grids (a 1..12 header and one row per plate row).
 
 ```
 flexbench/     plans, protocol renderer, simulator, cases, policies, scoring, report, twin export,
-               robot API helper, PyLabRobot runner, photo reader, bench sheet, Claude policy
+               engine check, robot API helper, PyLabRobot runner, photo reader, bench sheet,
+               Claude policy
 protocols/     the rendered Flex protocols (Python API 2.20) and manifest.json
 twin/          the digital twin page and its data
 bench/         the bench sheet for the dyed-water run
