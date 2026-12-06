@@ -36,19 +36,44 @@ def extra_well_response(case: dict, compound: str, final_uM: float, rng: random.
     return ratio
 
 
+# An external model's answer can hold anything; a field in the wrong shape scores as wrong
+# instead of crashing the whole benchmark run.
+def _wells(x):
+    """The well names in an answer field; None when it is not a list of names."""
+    if not x:
+        return set()      # missing, null or empty, as before
+    if isinstance(x, (list, tuple, set)) and all(isinstance(w, str) for w in x):
+        return set(x)
+    return None
+
+
+def _next(d: dict) -> dict:
+    nxt = d.get("next")
+    return nxt if isinstance(nxt, dict) else {}
+
+
+def _well(nxt: dict):
+    w = nxt.get("well")
+    return w if isinstance(w, str) else None
+
+
+def _positive(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0
+
+
 def apply_decision(case: dict, d: dict, seed: int = 0):
     plan, resp = case["plan"], dict(case["resp"])
     focal = case["packet"]["focal_compound"]
     rng = random.Random(seed + 104729)
-    exclude = set(d.get("exclude_wells") or [])
+    exclude = _wells(d.get("exclude_wells")) or set()
     extra = []
-    nxt = d.get("next") or {}
-    if nxt.get("type") == "repeat" and nxt.get("well") in plan["assay_map"]:
+    nxt = _next(d)
+    if nxt.get("type") == "repeat" and _well(nxt) in plan["assay_map"]:
         m = plan["assay_map"][nxt["well"]]
         if m.get("compound"):
             resp[nxt["well"]] = extra_well_response(case, m["compound"], m.get("final_uM", 0.0), rng)
             exclude.discard(nxt["well"])
-    elif nxt.get("type") == "new_concentration" and nxt.get("final_uM", 0) > 0:
+    elif nxt.get("type") == "new_concentration" and _positive(nxt.get("final_uM")):
         c = float(nxt["final_uM"])
         extra.append((c, extra_well_response(case, focal, c, rng)))
     return analyze.summarize(plan, resp, exclude=exclude, extra_by_compound={focal: extra})
@@ -57,24 +82,29 @@ def apply_decision(case: dict, d: dict, seed: int = 0):
 def score(case: dict, d: dict) -> dict:
     h = case["hidden"]
     focal = case["packet"]["focal_compound"]
-    call_ok = (d.get("call") == "handling_error") == h["is_fault"]
-    sus, aff = set(d.get("suspect_wells") or []), set(h["affected"])
-    if h["is_fault"]:
+    # an unparseable or invalid call is wrong, not a free "genuine" on the genuine half of the cases
+    valid = d.get("call") in ("genuine", "handling_error")
+    call_ok = valid and (d.get("call") == "handling_error") == h["is_fault"]
+    sus, aff = _wells(d.get("suspect_wells")), set(h["affected"])
+    if sus is None or not valid:   # no valid call, or suspect_wells not a list of well names
+        loc = 0.0
+    elif h["is_fault"]:
         tp = len(sus & aff)
         prec = tp / len(sus) if sus else 0.0
         rec = tp / len(aff) if aff else 0.0
         loc = 2 * prec * rec / (prec + rec) if prec + rec else 0.0
     else:
-        loc = 1.0 if not sus else 0.0
-    nxt = d.get("next") or {}
+        loc = 1.0 if valid and not sus else 0.0
+    nxt = _next(d)
     if h["is_fault"]:
-        nxt_ok = nxt.get("type") == "repeat" and nxt.get("well") in aff
+        nxt_ok = nxt.get("type") == "repeat" and _well(nxt) in aff
     else:
-        nxt_ok = nxt.get("type") == "new_concentration"
+        nxt_ok = nxt.get("type") == "new_concentration" and _positive(nxt.get("final_uM"))
+    nxt_ok = nxt_ok and valid      # no valid call: no credit for the rest of the answer either
     summ = apply_decision(case, d, seed=h["seed"])
     f = summ["fits"].get(focal, {})
     t = h["truths"][focal]
-    if f.get("ok") and t["emax"] > 0.05:
+    if valid and f.get("ok") and t["emax"] > 0.05:
         e_ec = abs(math.log10(f["ec50_uM"]) - math.log10(t["ec50_uM"]))
         e_em = abs(f.get("emax_rel", float("nan")) - t["emax"])
         rec_score = (1.0 if e_ec <= EC50_TOL_LOG else 0.0) * 0.5 + (1.0 if e_em <= EMAX_TOL else 0.0) * 0.5

@@ -229,11 +229,17 @@ def add_parameters(parameters):
     parameters.add_bool(variable_name="dry_run", display_name="Skip pauses",
                         description="Water or motion test: comment instead of pausing for off-deck steps",
                         default=False)
+    parameters.add_float(variable_name="lift_mm", display_name="Raise heights (mm)",
+                         description="Added to every aspirate, dispense and mix height; for shallower stand-in wells",
+                         default=0.0, minimum=0.0, maximum=3.0, unit="mm")
 
 
 def run(ctx):
     mount = ctx.params.mount
     dry = ctx.params.dry_run
+    lift = ctx.params.lift_mm
+    if lift:
+        ctx.comment(f"Every height raised by {lift:g} mm (stand-in plates)")
     racks = {}
     for tips, load_name, slot in TIPRACKS:
         racks.setdefault(tips, []).append(ctx.load_labware(load_name, slot))
@@ -275,9 +281,9 @@ def run(ctx):
             pip.flow_rate.dispense = fl["dispense"]
             src, dst = at(tr["src"]), at(tr["dst"])
             if tr["mix_before"]:
-                pip.mix(tr["mix_before"][0], tr["mix_before"][1], src.bottom(tr["asp_z"]))
-            pip.aspirate(tr["vol"], src.bottom(tr["asp_z"]))
-            pip.dispense(tr["vol"], dst.bottom(tr["disp_z"]), push_out=tr["push_out"])
+                pip.mix(tr["mix_before"][0], tr["mix_before"][1], src.bottom(tr["asp_z"] + lift))
+            pip.aspirate(tr["vol"], src.bottom(tr["asp_z"] + lift))
+            pip.dispense(tr["vol"], dst.bottom(tr["disp_z"] + lift), push_out=tr["push_out"])
             if tr["mix_after"]:
-                pip.mix(tr["mix_after"][0], tr["mix_after"][1], dst.bottom(tr["asp_z"]))
+                pip.mix(tr["mix_after"][0], tr["mix_after"][1], dst.bottom(tr["asp_z"] + lift))
         pip.drop_tip()

@@ -1,0 +1,158 @@
+# Flex assay bench
+
+Di Hu
+
+Opentrons Flex protocols, a seeded per-well simulator, a digital twin and a benchmark for one
+question: given a plate map, camera footage, robot logs and reader data, is an unexpected dose
+response genuine or a handling error, and which single extra experiment would tell you?
+
+The assays are GPCR functional readouts (IP-One, cAMP Gs and Gi, beta-arrestin). The first real
+run is a filmed dyed-water serial dilution, so the simulator is checked against the robot before
+any biology.
+
+## Status
+
+- All 10 protocols pass `opentrons_simulate` (opentrons 10.1.0). None has run on a robot yet.
+- The simulator, the benchmark cases and the camera are simulated. Water results and biology
+  results are kept apart.
+- Model runs (for example Claude Opus 5.5) are wired in but have not been run.
+- 395 tests (`python -m pytest`), about 70 s; `-m "not slow"` skips the simulator checks.
+
+## Quick start
+
+```
+python3.12 -m venv .venv
+.venv/bin/pip install -e ".[test]"
+.venv/bin/python -m flexbench milestone
+```
+
+`milestone` is the one-command check: it renders the dye protocol and runs `opentrons_simulate`
+on it, simulates the run with one missed transfer (seed 2026: nozzle 8 misses the carry from
+column 10 to column 9), lets the dye check find the changed wells (H5 to H10, F1 1.0), scores the
+built-in policies on 16 simulated IP-One cases and writes `out/report.html`.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `python -m flexbench milestone` | dye protocol, one missed transfer, scored report |
+| `python -m flexbench render-all` | write every protocol to `protocols/` and simulate each |
+| `python -m flexbench plan ip1` | one plan: deck, loads, volumes, checks |
+| `python -m flexbench bench` | held-out cases, every policy, plus any `--model name=command` |
+| `python -m flexbench ingest` | after the real dye run: run log and plate values vs the plan |
+| `python -m flexbench robot ...` | Flex HTTP API: status, runs, watch, pull; gated upload and start |
+| `python -m flexbench twin` | export the digital twin's data to `twin/data/` |
+| `python -m flexbench.benchsheet` | the bench sheet for the dye run, `bench/thursday_dye_run.html` |
+| `python -m flexbench.photo` | top-down plate photo to a Well,value CSV |
+| `python -m flexbench.plr_flex` | run a plan through PyLabRobot (untested on hardware) |
+| `python -m flexbench.claude_policy` | a Claude model as a benchmark policy |
+
+## Assays
+
+| Assay | Receptor | Cells | Reference | Kit and manual | Readout |
+|---|---|---|---|---|---|
+| IP-One | muscarinic M1 (CHRM1), Gq | CHO-K1, human M1 | carbachol | Revvity IP-One Gq 62IPAPEB/C/J, manual v11, Oct 2025 | HTRF 665/620 |
+| cAMP Gs | beta2-adrenergic (ADRB2), Gs | HEK293 | isoproterenol | Revvity cAMP Gs Dynamic 62AM4PEB/C/J, manual v11, Oct 2025 | HTRF 665/620 |
+| cAMP Gi | muscarinic M2 (CHRM2), Gi | CHO-K1, human M2 | carbachol, forskolin-raised cAMP | Revvity cAMP Gi 62AM9PEB/C/J, manual v7, Oct 2025 | HTRF 665/620 |
+| beta-arrestin | beta2-adrenergic (ADRB2) | PathHunter eXpress ADRB2 | isoproterenol | Eurofins DiscoverX PathHunter eXpress, manual 70-255 rev 6 | luminescence |
+| dyed water | none | none | dye stock | none | camera colour, absorbance if a reader is free |
+
+Kit facts come from the manuals above (`flexbench/vendor.py`); each kit also lists what the manual
+does not say. Results are reported as EC50 and Emax relative to the reference agonist. HTRF ratios
+are 665/620 x 10^4, turned into IP1 or cAMP with the kit's standard curve.
+
+Each plan does compound prep and an 11-point serial dilution first, then the assay. The checks
+cover dilution math, pipette range, dead volume, overfilling during the run and off-deck steps.
+
+## Benchmark
+
+Cases come in 4 matched pairs of kinds, each a genuine response and a handling error that look
+alike: `genuine_partial` / `fault_prep`, `genuine_low_potency` / `fault_serial`, `clean` /
+`fault_well`, `genuine_glare` / `fault_partial_well`. A policy sees a packet (plate map, per-well
+camera volumes, robot log summary, reader data); the hidden cause stays apart for scoring.
+
+Scores per case: the fault call (right or wrong), localization (F1 of the suspect wells), the
+choice of one extra experiment, and curve recovery after its exclusions and extra well (EC50 and
+Emax within tolerance of the truth). Overall is the mean of call, next experiment and recovery.
+An answer without a valid call scores 0 on every metric.
+
+Held-out set: 4 assays x seeds 101 to 104 x 8 kinds = 128 cases.
+
+| Policy | Overall | Notes |
+|---|---|---|
+| oracle | 1.0 | reads the hidden cause: the ceiling |
+| baseline | 0.844 | rules over the packet; right on 6 of the 8 kinds |
+| naive | 0.621 | always "genuine": no exclusions, extends the top of the curve |
+
+The 2 kinds the rules get wrong (`genuine_glare`, `fault_partial_well`) are where models have room.
+
+Any model plugs in as a command that reads a packet as JSON on stdin and prints one decision as
+JSON on its last line of stdout:
+
+```
+python -m flexbench bench --model "opus-5.5=python -m flexbench.claude_policy"
+```
+
+`claude_policy` calls the Anthropic Messages API (`claude-opus-5-5` by default) with only the
+standard library and needs `ANTHROPIC_API_KEY`; `--dry-run` sends nothing. Each row records the
+model, latency and cost. Runs are not deterministic (the model takes no temperature), so repeat
+cases to see the spread.
+
+## Digital twin
+
+`twin/index.html` replays every protocol on a 3D Flex deck with a top-camera plate view. Each
+protocol has a clean run and runs with one missed transfer; the dye check marks what it flags,
+and "Show what happened" reveals the hidden fault. Data: `python -m flexbench twin`. To view it
+locally: `python -m http.server -d twin 8000`, then open `http://localhost:8000/#dye_plate`.
+
+## The dyed-water run
+
+11-point 2-fold dilution of blue food dye in water, 8 replicate rows, a water blank in column 12,
+100 uL per well. Run 1 dilutes in the 96-well plate (`protocols/dye_96_p1000.py`, about 8 min);
+Run 2 dilutes in a deep-well plate and stamps 100 uL into a read plate
+(`protocols/dye_96_p1000_deepwell.py`, about 11.5 min). A hand-made standard (8 levels made
+directly from the same stock) turns plate values into dye fractions.
+
+What is compared with the plan: timing per step (from the run log), well identity and the
+dilution per step (from a plate reader or a top-down photo).
+
+```
+python -m flexbench robot pull --host ROBOT_IP --run RUN_ID
+python -m flexbench.photo photo.jpg --a1 X,Y --a12 X,Y --h1 X,Y --h12 X,Y --std-a1 X,Y --std-h1 X,Y --overlay overlay.bmp
+python -m flexbench ingest --run-log out/runs/RUN_ID.json --plate plate.csv --standard standard.csv --layout plate
+```
+
+`photo` takes the pixel centres of the corner wells (and of the STD column beside the plate) and writes
+`plate.csv` and `standard.csv`; check the overlay before trusting the numbers. `ingest` reads Well,value
+CSVs and plate-reader grids (a 1..12 header and one row per plate row).
+
+## Driving the robot
+
+- Run protocols from the Opentrons App with Labware Position Check. Every protocol has a
+  "Raise heights (mm)" setting (0 to 3 mm, default 0) for stand-in plates whose wells are
+  shallower than the labware definition; the bench sheet's well-depth check says when to use it.
+- `robot status`, `runs`, `watch` and `pull` only read (GET requests). `upload` needs
+  `--mode practice|real`. `start` also needs `--go` and labware offsets copied from a run where
+  Labware Position Check was done; it never retries. `stop` needs `--go`.
+- `plr_flex` runs the same steps through PyLabRobot. It needs `--host`, `--mode` and `--go`, is
+  untested on hardware and, at the PyLabRobot version read, can run only the dye plate layout.
+
+## Layout
+
+```
+flexbench/     plans, protocol renderer, simulator, cases, policies, scoring, report, twin export,
+               robot API helper, PyLabRobot runner, photo reader, bench sheet, Claude policy
+protocols/     the rendered Flex protocols (Python API 2.20) and manifest.json
+twin/          the digital twin page and its data
+bench/         the bench sheet for the dyed-water run
+tests/         pytest suite
+out/           generated reports and run logs (not tracked)
+```
+
+## Limits
+
+- Nothing here has run on a robot or a real plate yet; the dyed-water run is the first check.
+- The simulator's noise, fault and camera models are assumptions to be fitted to that run.
+- The robot helper was checked against the robot-server source (8.8.2 and 10.1.0), not a robot.
+- Labware stand-ins: the plates on hand run under the Corning and NEST definitions; check well
+  depth before the first run.

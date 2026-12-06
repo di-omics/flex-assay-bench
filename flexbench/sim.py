@@ -339,4 +339,4 @@ def affected_wells(plan: dict, faulty: Sim, clean: Sim, tol: float = 0.15) -> li
             if abs(a.s.get(k, 0.0) - ref) / ref > tol:
                 out.append(key)
                 break
-    return sorted(out)
+    return sorted(out, key=L.well_key)

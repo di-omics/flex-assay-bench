@@ -93,13 +93,14 @@ def parse_run_log(path: pathlib.Path) -> dict:
             m = GROUP_RE.match(c.get("params", {}).get("message", ""))
             step = m.group(2) if m else step
             continue
-        if not c.get("startedAt") or not c.get("completedAt"):
+        if c.get("status") == "failed":   # listed even if it never started
+            failed.append(f'{ctype} {(c.get("params") or {}).get("wellName", "")} '
+                          f'{(c.get("error") or {}).get("detail", "")}'.strip())
+        if c.get("startedAt") in (None, "") or c.get("completedAt") in (None, ""):   # 0 s is a valid start
             continue
         a, b = _t(c["startedAt"]), _t(c["completedAt"])
         first = a if first is None else min(first, a)
         last = b if last is None else max(last, b)
-        if c.get("status") == "failed":
-            failed.append(f'{ctype} {c.get("params", {}).get("wellName", "")} {c.get("error", {}).get("detail", "")}'.strip())
         if ctype in ("waitForResume", "pause") or step is None:
             continue
         per_step[step] = per_step.get(step, 0.0) + (b - a)
@@ -110,14 +111,33 @@ def parse_run_log(path: pathlib.Path) -> dict:
 
 # ------------------------------------------------------------------ observed: plate values
 def read_plate_csv(path: pathlib.Path) -> dict[str, float]:
-    out = {}
+    """Per-well values from a CSV in either shape:
+    - rows "Well,value" (A1,0.52), as flexbench.photo writes;
+    - a plate-reader grid: a header row 1..12 (or 1..24) and one row per plate row (A,0.51,0.49,...).
+      Without a header row the columns are taken as 1, 2, 3, ... in order.
+    Lines starting with # and any other text rows (reader metadata) are skipped."""
+    out, header = {}, None
     with open(path, newline="") as f:
         for row in csv.reader(r for r in f if not r.startswith("#")):
-            if len(row) >= 2 and re.fullmatch(r"[A-P]\d{1,2}", row[0].strip()):
+            cells = [c.strip() for c in row]
+            if len(cells) >= 2 and re.fullmatch(r"[A-P]\d{1,2}", cells[0]):
                 try:
-                    out[row[0].strip()] = float(row[1])
+                    out[cells[0]] = float(cells[1])
                 except ValueError:
                     pass
+                continue
+            rest = [c for c in cells[1:] if c]
+            if len(rest) >= 6 and not re.fullmatch(r"[A-P]", cells[0] if cells else "") \
+                    and rest == [str(i) for i in range(1, len(rest) + 1)]:
+                header = [int(c) for c in rest]          # the grid's column numbers
+                continue
+            if cells and re.fullmatch(r"[A-P]", cells[0]) and len(cells) > 2:
+                cols = header or list(range(1, len(cells)))
+                for c, v in zip(cols, cells[1:]):
+                    try:
+                        out[f"{cells[0]}{c}"] = float(v)
+                    except ValueError:
+                        pass
     return out
 
 

@@ -162,8 +162,11 @@ def _variant(plan: dict, seed: int, faults: list, label: str, ev_index: dict, da
         v["fault"] = faults[0].get("where", "")
     if plan["assay"] == "dye":
         clean = Sim(plan, seed=seed).run()
-        found = dyecheck.find_fault(plan, sim.reader({}), sim.camera(lws=("plate96", "deep96")))
-        clean_reads, reads = clean.reader({}), sim.reader({})
+        # one reading: truth is judged on the same noisy plate the dye check saw (as in dyecheck.make_dye_case);
+        # a second reader() call draws fresh noise and can flip a pale well
+        reads = sim.reader({})
+        found = dyecheck.find_fault(plan, reads, sim.camera(lws=("plate96", "deep96")))
+        clean_reads = clean.reader({})
         truth = []
         for w in plan["assay_map"]:
             vf, vc = sim.W[("plate96", w)].vol, clean.W[("plate96", w)].vol
@@ -171,7 +174,7 @@ def _variant(plan: dict, seed: int, faults: list, label: str, ev_index: dict, da
             if abs(vf - vc) > 0.15 * max(vc, 1e-9) or abs(af - ac) > max(0.15 * ac, dyecheck.PALE_FLOOR):
                 truth.append(w)
         v["flagged"] = found["suspect_wells"]
-        v["truth"] = sorted(truth) if faults else []
+        v["truth"] = sorted(truth, key=L.well_key) if faults else []
         v["why"] = found["rationale"]
     return v
 

@@ -5,6 +5,14 @@
   python -m flexbench plan ip1       print one plan's layout, loads and checks
   python -m flexbench bench          all assays, held-out cases, every policy (and any model commands)
   python -m flexbench ingest         after the real dye run: run log + plate values -> sim-to-real report
+  python -m flexbench robot status   Flex HTTP API: status, runs, watch, pull (read-only); upload, start, pause, stop
+  python -m flexbench twin           export the digital twin's data (twin/data/*.json)
+
+Modules with their own commands:
+  python -m flexbench.benchsheet     Thursday bench sheet -> bench/thursday_dye_run.html
+  python -m flexbench.photo          top-down plate photo -> Well,value CSV for ingest
+  python -m flexbench.plr_flex       run a plan through PyLabRobot (untested on hardware)
+  python -m flexbench.claude_policy  a Claude model as a benchmark policy (JSON on stdin and stdout)
 """
 from __future__ import annotations
 
@@ -218,6 +226,14 @@ def cmd_ingest(a) -> int:
     return 0
 
 
+def cmd_twin(a) -> int:
+    from . import twin
+    out = pathlib.Path(a.out)
+    entries = twin.export_all(out)
+    print(f"twin data: {len(entries)} protocols -> {_rel(out)}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="flexbench", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -259,6 +275,11 @@ def main(argv=None) -> int:
     i.add_argument("--layout", choices=["plate", "deep_well"], default="plate")
     i.add_argument("--out", default=str(ROOT / "out"))
     i.set_defaults(fn=cmd_ingest)
+    t = sub.add_parser("twin", help="export the digital twin's data (twin/data/*.json)")
+    t.add_argument("--out", default=str(ROOT / "twin" / "data"))
+    t.set_defaults(fn=cmd_twin)
+    from . import robot    # Flex HTTP API commands: python -m flexbench robot --help
+    robot.add_parser(sub)
     a = ap.parse_args(argv)
     return a.fn(a)
 

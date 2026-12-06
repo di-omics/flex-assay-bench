@@ -16,6 +16,7 @@ LABWARE = {
         "max_ul": 360.0,
         "stand_in_for": "white solid 96-well TC plate (kit plate or Corning 3917); clear Weysat "
                         "plates for the dye run",
+        "dye_run": "clear Weysat 96-well plates",
     },
     "plate384": {
         "load_name": "corning_384_wellplate_112ul_flat",
@@ -28,7 +29,8 @@ LABWARE = {
         "load_name": "nest_96_wellplate_2ml_deep",
         "rows": 8, "cols": 12, "depth": 38.05, "area_mm2": 8.2 * 8.2,
         "max_ul": 2000.0,
-        "stand_in_for": "PEKYBIO 2 mL round U-bottom deep-well plate (on order)",
+        "stand_in_for": "PEKYBIO 2 mL round U-bottom deep-well plate (in hand)",
+        "dye_run": "PEKYBIO 2 mL round U-bottom deep-well plate",
     },
     "pcr96": {
         "load_name": "nest_96_wellplate_100ul_pcr_full_skirt",
@@ -107,3 +109,10 @@ def target_well(lw: str, col: int, off: int = 0) -> str:
     if lw == "res12":
         return f"A{col}"
     return f"{ROWS[off]}{col}"
+
+
+def well_key(w: str) -> tuple:
+    """Sort key for well names in plate order: A1, A2, ..., A10 (not A1, A10, A2). Keeps a "prefix:" if any."""
+    prefix, _, name = w.rpartition(":")
+    row, col = name[:1], name[1:]
+    return (prefix, row, int(col)) if col.isdigit() else (prefix, name, 0)

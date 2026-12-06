@@ -10,7 +10,7 @@ from collections import Counter
 
 from . import labware as L
 from .design import DEAD_DEEP_UL, DEAD_PCR_UL, DEAD_RES_UL
-from .sim import GEOM, nominal_run
+from .sim import GEOM, Sim, nominal_run
 
 
 def _ok(checks, name, ok, detail, level="fail"):
@@ -109,12 +109,18 @@ def finalize(plan: dict) -> dict:
         level="warn")
 
     # 4. noise-free run with the real loads: dead volume, overflow, concentrations
-    sim = nominal_run(plan)
+    sim = Sim(plan, seed=0, nominal=True)
+    sim.trace = []      # every touched well after every stroke: a well can overfill mid-run and end fine
+    sim.run()
     _ok(checks, "dead volume respected (no source runs dry)", not sim.underflows,
         "; ".join(f"{u['lw']} {u['well']} wanted {u['wanted']} had {u['had']}" for u in sim.underflows[:5])
         or f"reservoir dead {DEAD_RES_UL:g} uL, deep well {DEAD_DEEP_UL:g} uL, source {DEAD_PCR_UL:g} uL kept")
-    over = [f"{lw} {w} {x.vol:.0f}>{GEOM[lw]['max_ul']:.0f}" for (lw, w), x in sim.W.items()
-            if lw in GEOM and x.vol > GEOM[lw]["max_ul"] + 1e-6]
+    peak = {key: x.vol for key, x in sim.W.items()}
+    for snap in sim.trace:
+        for lw, w, v, _ in snap["wells"]:
+            peak[(lw, w)] = max(peak.get((lw, w), 0.0), v)
+    over = [f"{lw} {w} {v:.0f}>{GEOM[lw]['max_ul']:.0f}" for (lw, w), v in peak.items()
+            if lw in GEOM and v > GEOM[lw]["max_ul"] + 1e-6]
     _ok(checks, "no well overfills", not over, "; ".join(over[:5]) or "all wells under capacity")
 
     exp_vol, conc_err, dmso = {}, [], []

@@ -113,12 +113,24 @@ def oracle(p: dict, hidden: dict) -> dict:
             "next": {"type": "new_concentration", "final_uM": 3 * _top_uM(p)}, "rationale": "hidden cause"}
 
 
+def _invalid(why: str, seconds: float) -> dict:
+    return {"call": "invalid", "suspect_wells": [], "exclude_wells": [], "next": {"type": "none"},
+            "rationale": why, "latency_s": round(seconds, 2)}
+
+
 def external(cmd: str, p: dict, timeout: float = 600.0) -> dict:
     t0 = time.time()
-    r = subprocess.run(shlex.split(cmd), input=json.dumps(p), capture_output=True, text=True, timeout=timeout)
+    try:
+        r = subprocess.run(shlex.split(cmd), input=json.dumps(p), capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return _invalid(f"no answer within {timeout:g} s", time.time() - t0)
+    except OSError as e:      # the command could not start
+        return _invalid(f"could not start the command: {e}", time.time() - t0)
     dt = time.time() - t0
     try:
         d = json.loads(r.stdout.strip().splitlines()[-1])
+        if not isinstance(d, dict):   # valid JSON but not a decision object (a number, list, string, null)
+            raise ValueError("not a JSON object")
     except Exception:  # noqa: BLE001
         d = {"call": "invalid", "suspect_wells": [], "exclude_wells": [], "next": {"type": "none"},
              "rationale": f"unparseable output: {r.stdout[-200:]} {r.stderr[-200:]}"}

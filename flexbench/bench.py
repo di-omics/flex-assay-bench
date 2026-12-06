@@ -70,8 +70,9 @@ def summarize(rows: list[dict]) -> dict:
     pols = list(dict.fromkeys(r["policy"] for r in rows))
     for pol in pols:
         rs = [r for r in rows if r["policy"] == pol]
-        lat = [r["latency_s"] for r in rs if r["latency_s"] is not None]
-        cost = [r["cost_usd"] for r in rs if r["cost_usd"] is not None]
+        # numbers only: an external model may report latency_s or cost_usd as anything
+        lat = [r["latency_s"] for r in rs if isinstance(r["latency_s"], (int, float))]
+        cost = [r["cost_usd"] for r in rs if isinstance(r["cost_usd"], (int, float))]
         out["policies"][pol] = {
             "n": len(rs), "version": rs[0]["version"],
             **{m: round(statistics.mean(r[m] for r in rs), 3) for m in METRICS},

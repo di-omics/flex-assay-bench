@@ -366,8 +366,9 @@ def build(cfg: Config) -> dict:
             tr += [xfer(("deep96", c), ("plate96", c), v["stamp"], disp_z=DISP_Z_CONTACT,
                         note="low to high, one tip set, empty wells") for c in dose_cols]
             ob.group("stamp", tr, day=day2, note="read plate: column 12 water blank, columns 1-11 dye")
-        ob.pause("read", "Photograph the plate from above with both cameras, next to the hand-made dye "
-                 "standard plate. Read absorbance too if a reader is free.", None, "bench")
+        ob.pause("read", "Take the READ plate off the deck. Photograph it from above beside the hand-made "
+                 "STD plate, both on the white card or light box. Read absorbance too if a reader is free.",
+                 None, "bench")
         for c in dose_cols:
             for ch in range(8):
                 assay_map[L.well_name("plate96", ch, c)] = {"kind": "dose", **dil_map[f"{L.ROWS[ch]}{c}"]}

@@ -38,6 +38,9 @@ def make_dye_case(plan: dict, seed: int, step: str | None = None) -> dict:
     rng = random.Random(seed)
     steps = (step,) if step else tuple(dict.fromkeys(op["step"] for op in plan["ops"] if op["op"] == "group"))
     sites = eligible_fault_sites(plan, steps=steps)
+    if not sites:   # e.g. --step stamp on the in-plate layout, which has no stamp
+        have = sorted({op["step"] for op in plan["ops"] if op["op"] == "group"})
+        raise ValueError(f"this plan has no {step!r} strokes to miss; its steps are {', '.join(have)}")
     site = rng.choice(sites)
     fault = {"type": "missed_transfer", "group": site["group"], "transfer": site["transfer"],
              "channel": site["channel"], "step": site["step"], "where": describe(site)}
@@ -56,7 +59,7 @@ def make_dye_case(plan: dict, seed: int, step: str | None = None) -> dict:
 
     aff = [w for w in affected_wells(plan, faulty, clean) if visible(w)]
     return {"fault": fault, "reads": reads, "clean_reads": clean_reads, "camera": cam,
-            "affected": sorted(aff), "events": faulty.events, "robot_seconds": faulty.robot_seconds(),
+            "affected": sorted(aff, key=L.well_key), "events": faulty.events, "robot_seconds": faulty.robot_seconds(),
             "seed": seed}
 
 
@@ -78,7 +81,7 @@ def find_fault(plan: dict, reads: dict, camera: dict) -> dict:
             if abs(a - med) > max(0.4 * med, PALE_FLOOR):
                 suspects.add(w)
                 why.append(f"{w} absorbance {a:.3f} vs column median {med:.3f}")
-    return {"suspect_wells": sorted(suspects), "rationale": "; ".join(why[:6]) or "nothing stands out"}
+    return {"suspect_wells": sorted(suspects, key=L.well_key), "rationale": "; ".join(why[:6]) or "nothing stands out"}
 
 
 def score_dye(case: dict, found: dict) -> dict:
