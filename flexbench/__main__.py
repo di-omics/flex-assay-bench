@@ -1,0 +1,267 @@
+"""flexbench command line.
+
+  python -m flexbench milestone      dye dilution sim + one injected missed transfer + scored HTML report
+  python -m flexbench render-all     write every protocol into protocols/ and check each with opentrons_simulate
+  python -m flexbench plan ip1       print one plan's layout, loads and checks
+  python -m flexbench bench          all assays, held-out cases, every policy (and any model commands)
+  python -m flexbench ingest         after the real dye run: run log + plate values -> sim-to-real report
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import pathlib
+import sys
+import time
+
+from . import __version__, bench, dyecheck, ingest, protocols, report
+from .design import Config, build
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def _rel(path) -> str:
+    p = pathlib.Path(path).resolve()
+    try:
+        return str(p.relative_to(ROOT))
+    except ValueError:
+        return str(p)
+
+
+def _models(specs: list[str]) -> dict[str, str]:
+    out = {}
+    for s in specs or []:
+        name, _, cmd = s.partition("=")
+        if not cmd:
+            sys.exit(f"--model wants name=command, got {s!r}")
+        out[name.strip()] = cmd.strip()
+    return out
+
+
+def _plan_line(plan: dict) -> str:
+    d = plan["dilution"]
+    p = ingest.predicted(plan)
+    head = (f"Plan: {p['n_levels']}-point, {d['fold']:g}-fold serial dilution of food dye in water, "
+            f"{p['top_fraction']:g} to {p['bottom_fraction']:.2g} of the dye stock, in 8 replicate rows (one per "
+            f"nozzle), water blank in column 12, {p['read_volume_uL']:g} uL in every well. ")
+    if plan["config"].get("dye_layout") == "plate":
+        how = ("Diluted straight in the 96-well plate: needs only a 12-well reservoir (water, dye, an empty "
+               "waste trough) and one 96-well plate. ")
+    else:
+        how = "Diluted in a 2 mL deep-well plate, then stamped into a flat 96-well read plate. "
+    return (head + how + f"{sum(plan['tip_columns'].values())} tip columns, "
+            f"{plan['robot_seconds_nominal'] / 60:.1f} min of motion (timing model). The protocol file and this "
+            f"simulation run the same steps.")
+
+
+def _bench_block(assays, seeds, models, out_dir, fmt="96"):
+    t0 = time.time()
+    cases_ = bench.make_cases(assays, seeds, fmt=fmt)
+    rows = bench.run(cases_, models=models)
+    bench.save(out_dir / "bench", cases_, rows)
+    summ = bench.summarize(rows)
+    labels = {k: v["label"] for k, v in bench.BUILTIN.items()}
+    labels.update({k: bench.PLANNED_MODELS.get(k, k) for k in models})
+    not_run = {k: v for k, v in bench.PLANNED_MODELS.items() if k not in models}
+    print(f"  bench: {summ['n_cases']} cases, {len(summ['policies'])} policies, {time.time() - t0:.1f} s")
+    return {"summary": summ, "assays": list(assays), "seeds": list(seeds), "labels": labels, "not_run": not_run}
+
+
+def _failed(milestone: dict, protos: list[dict], bench_b: dict | None) -> list[str]:
+    out = ["Robot: no physical run yet. The first is the dyed-water dilution on Thursday 10 December."]
+    for p in protos:
+        if p.get("ot_ok") is False:
+            out.append(f"opentrons_simulate failed on {pathlib.Path(p['file']).name}: {p['ot_sim']}")
+        if p["blocking"]:
+            out.append(f"{pathlib.Path(p['file']).name}: plan checks blocked it ({'; '.join(p['blocking'])})")
+    if bench_b:
+        for name, p in bench_b["summary"]["policies"].items():
+            if p["invalid"]:
+                out.append(f"{bench_b['labels'].get(name, name)}: {p['invalid']} unparseable or invalid answers")
+    sw = milestone.get("sweep") or {}
+    inv = sum(v["invisible"] for v in sw.get("by_step", {}).values())
+    if inv:
+        out.append(f"Dye check: {inv} of {sw['n']} injected misses changed no well enough to see (pale end of "
+                   f"the series). Not a crash, a limit of a camera-only check.")
+    return out
+
+
+def _next_steps(plan: dict, proto_name: str) -> list[str]:
+    in_plate = plan["config"].get("dye_layout") == "plate"
+    labware = ("the NEST 12-well reservoir and the Corning 360 uL flat 96-well plate" if in_plate else
+               "the NEST 12-well reservoir, the NEST 2 mL deep-well plate and the Corning 360 uL flat plate")
+    return [
+        f"<b>Thursday 10 December, 1 pm, first physical run</b>: <code>protocols/{proto_name}</code> on the Flex "
+        "with water and food dye, filmed from above and from the side. Before starting, confirm the 8-channel "
+        f"1000 uL pipette and its mount, 200 uL filter tips, {labware} (if yours differ, the load names change), "
+        "and both camera views. Bench sheet: <code>bench/thursday_dye_run.html</code>.",
+        "Right after: download the run log from the App, photograph the plate beside the hand-made standard, "
+        "then <code>python -m flexbench ingest --run-log RUN.json --plate plate.csv --standard standard.csv</code> "
+        "fills section 3.",
+        "Then: run Claude Opus 5.5 and Astra 6.2 on the same held-out cases with "
+        "<code>python -m flexbench bench --model NAME=COMMAND</code> (needs API access; each model's version, "
+        "latency and cost are recorded).",
+        "Cell assays come after the water run passes. Their results are reported apart from the water results.",
+    ]
+
+
+def cmd_milestone(a) -> int:
+    t0 = time.time()
+    out = pathlib.Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    plan = build(Config(assay="dye", dye_layout=a.layout))
+    proto_name = "dye_96_p1000.py" if a.layout == "plate" else "dye_96_p1000_deepwell.py"
+    print(f"1/4 dye protocol ({'in the 96-well plate' if a.layout == 'plate' else 'deep-well, then stamp'})")
+    proto = protocols.write_protocol(plan, out / "protocols" / proto_name, ot_sim=not a.no_ot_sim)
+    proto["file"] = _rel(proto["file"])
+    print(f"  {proto['file']}: opentrons_simulate {proto['ot_sim']}")
+    print(f"2/4 simulate with one missed transfer (seed {a.seed})")
+    case = dyecheck.make_dye_case(plan, a.seed, step=a.step)
+    found = dyecheck.find_fault(plan, case["reads"], case["camera"])
+    sc = dyecheck.score_dye(case, found)
+    print(f"  injected: {case['fault']['where']}")
+    print(f"  changed wells: {case['affected'] or 'none visible'}")
+    print(f"  flagged:       {found['suspect_wells'] or 'none'}")
+    print(f"  score: precision {sc['precision']}, recall {sc['recall']}, F1 {sc['f1']}")
+    sweep = dyecheck.sweep(plan, n=a.sweep, clean_n=a.sweep) if a.sweep else None
+    milestone = {"seed": a.seed, "fault": case["fault"], "affected": case["affected"],
+                 "flagged": found["suspect_wells"], "rationale": found["rationale"], "score": sc,
+                 "plate_expected": {w: r["abs"] for w, r in case["clean_reads"].items()},
+                 "plate_observed": {w: r["abs"] for w, r in case["reads"].items()},
+                 "sweep": sweep, "plan_line": _plan_line(plan)}
+    (out / "milestone.json").write_text(json.dumps({k: v for k, v in milestone.items()}, indent=1, default=str))
+    b = None
+    if not a.no_bench:
+        print("3/4 model comparison (simulated cases)")
+        b = _bench_block(a.bench_assays.split(","), [int(x) for x in a.bench_seeds.split(",")], _models(a.model), out)
+        for name, p in b["summary"]["policies"].items():
+            print(f"  {name:10s} overall {p['overall']:.2f}  call {p['fault_call']:.2f}  next {p['next_choice']:.2f}"
+                  f"  recovery {p['recovery']:.2f}")
+    print("4/4 report")
+    data = {"version": __version__, "generated": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "status_line": "No robot has run these protocols yet.",
+            "milestone": milestone, "bench": b, "sim_to_real": {
+                "status": "Predicted values for Thursday's dyed-water run. The observed column fills in after "
+                          "the run (python -m flexbench ingest).", "rows": ingest.rows(plan)},
+            "protocols": [proto], "next": _next_steps(plan, proto_name)}
+    data["failed"] = _failed(milestone, [proto], b)
+    data["source_assays"] = sorted({*a.bench_assays.split(",")}, key=["ip1", "camp_gs", "camp_gi", "barr"].index) \
+        if not a.no_bench else []
+    path = out / "report.html"
+    path.write_text(report.render(data))
+    print(f"report: {path}  ({time.time() - t0:.1f} s)")
+    return 0 if sc["f1"] > 0 or not case["affected"] else 1
+
+
+def cmd_render_all(a) -> int:
+    res = protocols.render_all(pathlib.Path(a.out), ot_sim=not a.no_ot_sim)
+    for r in res:
+        r["file"] = _rel(r["file"])
+    bad = 0
+    for r in res:
+        flag = "ok " if r["ot_ok"] and not r["blocking"] else "BAD"
+        bad += flag == "BAD"
+        print(f"{flag} {pathlib.Path(r['file']).name:28s} {r['seconds'] / 60:5.1f} min  {r['ot_sim']}"
+              + (f"  BLOCKED: {r['blocking']}" if r["blocking"] else "")
+              + (f"  warn: {r['warnings']}" if r["warnings"] else ""))
+    (pathlib.Path(a.out) / "manifest.json").write_text(json.dumps(res, indent=1))
+    return 1 if bad else 0
+
+
+def cmd_plan(a) -> int:
+    plan = build(Config(assay=a.assay, fmt=a.fmt, pipette=a.pipette))
+    if a.json:
+        print(json.dumps(plan, indent=1, default=str))
+        return 0
+    d = plan["dilution"]
+    print(f"{plan['assay']} {plan['fmt']}-well, {plan['pipette']}: {plan['kit']['kit']}")
+    print(f"  manual: {plan['kit']['manual']}")
+    print(f"  target: {plan['target'].get('receptor')}; cells: {plan['target'].get('cells')}; "
+          f"reference: {plan['target'].get('reference')}")
+    print(f"  dilution: {d['fold']:g}-fold, diluent {d['diluent_uL']:g} uL, carry {d['carry_uL']:g} uL, "
+          f"prep {d['prep_volume_uL']:g} uL (stock {d['stock_uL']:g} + buffer {d['buffer_uL']:g})")
+    print(f"  deck: {plan['deck']}")
+    for w, r in plan["reservoir"].items():
+        print(f"  reservoir {w}: {r['contents']} -- {r['load_uL']:g} uL")
+    for w, v in plan["source_load_uL"].items():
+        print(f"  source {w}: {v:g} uL")
+    print(f"  tips: {plan['tip_columns']}; motion {plan['robot_seconds_nominal'] / 60:.1f} min")
+    for c in plan["checks"]:
+        print(f"  [{'ok' if c['ok'] else c.get('level', 'fail').upper()}] {c['name']}: {c['detail']}")
+    return 0 if all(c["ok"] or c.get("level") == "warn" for c in plan["checks"]) else 1
+
+
+def cmd_bench(a) -> int:
+    out = pathlib.Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    b = _bench_block(a.assays.split(","), [int(x) for x in a.seeds.split(",")], _models(a.model), out)
+    print(json.dumps(b["summary"]["policies"], indent=1))
+    return 0
+
+
+def cmd_ingest(a) -> int:
+    plan = build(Config(assay="dye", dye_layout=a.layout))
+    log = ingest.parse_run_log(pathlib.Path(a.run_log)) if a.run_log else None
+    dil = None
+    if a.plate and a.standard:
+        dil = ingest.dilution_vs_plan(plan, ingest.read_plate_csv(pathlib.Path(a.plate)),
+                                      ingest.read_plate_csv(pathlib.Path(a.standard)))
+    rows = ingest.rows(plan, run_log=log, dil=dil)
+    out = pathlib.Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "sim_to_real.json").write_text(json.dumps({"run_log": log, "dilution": dil, "rows": rows}, indent=1))
+    for r in rows:
+        print(f"{r['what']:40s} predicted {r['predicted']:45s} observed {r.get('observed') or '-'}")
+    if log and log["failed"]:
+        print("failed commands:", *log["failed"], sep="\n  ")
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="flexbench", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    m = sub.add_parser("milestone", help="dye sim + one missed transfer + scored report")
+    m.add_argument("--seed", type=int, default=2026)
+    m.add_argument("--layout", choices=["plate", "deep_well"], default="plate",
+                   help="plate: dilute in the 96-well plate (default); deep_well: deep-well plate, then stamp")
+    m.add_argument("--step", choices=["diluent", "compound_prep", "serial_dilution", "stamp"], default="serial_dilution",
+                   help="step the injected miss comes from (default: serial_dilution)")
+    m.add_argument("--sweep", type=int, default=200, help="seeded runs for the detection rate (0 to skip)")
+    m.add_argument("--out", default=str(ROOT / "out"))
+    m.add_argument("--no-ot-sim", action="store_true", help="skip opentrons_simulate")
+    m.add_argument("--no-bench", action="store_true", help="skip the model comparison")
+    m.add_argument("--bench-assays", default="ip1")
+    m.add_argument("--bench-seeds", default="101,102")
+    m.add_argument("--model", action="append", help="name=command; the command reads a case on stdin")
+    m.set_defaults(fn=cmd_milestone)
+    r = sub.add_parser("render-all", help="write every protocol and run opentrons_simulate on each")
+    r.add_argument("--out", default=str(ROOT / "protocols"))
+    r.add_argument("--no-ot-sim", action="store_true")
+    r.set_defaults(fn=cmd_render_all)
+    p = sub.add_parser("plan", help="print one plan")
+    p.add_argument("assay", choices=["dye", "ip1", "camp_gs", "camp_gi", "barr"])
+    p.add_argument("--fmt", default="96", choices=["96", "384"])
+    p.add_argument("--pipette", default="p1000", choices=["p1000", "p50"])
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_plan)
+    b = sub.add_parser("bench", help="held-out cases, every policy")
+    b.add_argument("--assays", default=",".join(bench.CASE_ASSAYS))
+    b.add_argument("--seeds", default=",".join(str(s) for s in bench.HELD_OUT_SEEDS))
+    b.add_argument("--model", action="append", help="name=command; the command reads a case on stdin")
+    b.add_argument("--out", default=str(ROOT / "out"))
+    b.set_defaults(fn=cmd_bench)
+    i = sub.add_parser("ingest", help="real dye run -> sim-to-real comparison")
+    i.add_argument("--run-log", help="run log JSON downloaded from the Opentrons App")
+    i.add_argument("--plate", help="CSV Well,value for the read plate")
+    i.add_argument("--standard", help="CSV Well,value for the hand-made standard (A1..H1)")
+    i.add_argument("--layout", choices=["plate", "deep_well"], default="plate")
+    i.add_argument("--out", default=str(ROOT / "out"))
+    i.set_defaults(fn=cmd_ingest)
+    a = ap.parse_args(argv)
+    return a.fn(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

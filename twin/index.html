@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flex digital twin</title>
+<style>
+/* VOICE work: an instrument console, calm and exact
+   IDEA the Flex itself seen through its open front, with the touchscreen's run log beside it
+   PICTURE the 3D deck: gantry, 8-channel pipette, tips, reservoir and plate filling well by well
+   COLOUR pure white ground, graphite ink, aluminium deck, dye blue, one fault red
+   TYPE Helvetica Neue Light throughout (300 text, 500 emphasis)
+   LAYOUT laptop: deck two thirds left, camera plate and run log right; phone: title, deck, transport, plate, log */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1013);--ink:light-dark(#121417,#eceef1);--mute:light-dark(#646a73,#9aa1aa);--rule:light-dark(#e5e7ea,#262a30);--panel:light-dark(#f5f6f7,#16191d);--dye:#254296;--red:#c0392b;--deck:light-dark(#dfe3e7,#2a2f35)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:300 16px/1.5 "Helvetica Neue",Helvetica,Arial,sans-serif;overflow-x:clip}
+.band{padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+header{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:flex-end;justify-content:space-between;padding-top:28px;padding-bottom:14px}
+h1{font-weight:300;font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0}
+.sub{margin:6px 0 0;color:var(--mute);max-width:62ch}
+.pick{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end}
+.field{display:grid;gap:2px}
+.pick label{font-size:13px;color:var(--mute)}
+select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:3px;padding:8px 10px;min-height:44px;max-width:100%}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--dye);outline-offset:2px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,360px);gap:28px;padding-bottom:28px}
+.stage{position:relative;height:min(64vh,640px);min-height:380px;border-radius:4px;overflow:hidden;background:var(--bg);border:1px solid var(--rule);touch-action:none;cursor:grab}
+.stage:active{cursor:grabbing}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#labels{position:absolute;inset:0;pointer-events:none}
+.lab{position:absolute;transform:translate(-50%,-100%);font-size:13px;white-space:nowrap;color:var(--ink);background:color-mix(in srgb,var(--bg) 82%,transparent);padding:1px 6px;border-radius:2px}
+.lab b{font-weight:500}
+.hud{position:absolute;left:12px;top:10px;right:12px;font-size:14px;pointer-events:none}
+.hud .act{font-weight:500}
+.hud .mute{color:var(--mute)}
+.views{position:absolute;right:10px;bottom:10px;display:flex;gap:6px}
+.views button,.speed button{font:inherit;font-size:13px;min-height:36px;padding:0 12px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:3px;cursor:pointer}
+.views button[aria-pressed=true],.speed button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:15px;text-align:center;padding:20px}
+.pausecard{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);max-width:min(520px,90%);background:var(--bg);border:1px solid var(--ink);padding:10px 14px;font-size:14px;display:none}
+.transport{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:12px;align-items:center;margin-top:12px}
+#play{width:44px;height:44px;border-radius:50%;border:1px solid var(--ink);background:var(--ink);color:var(--bg);font-size:16px;cursor:pointer}
+.clock{font-variant-numeric:tabular-nums;font-size:14px;white-space:nowrap;color:var(--mute)}
+.scrub{position:relative;height:44px}
+.ticks{position:absolute;left:0;right:0;top:30px;height:8px}
+.ticks i{position:absolute;top:0;width:1px;height:8px;background:var(--rule)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:transparent;margin:0;position:relative}
+input[type=range]::-webkit-slider-runnable-track{height:3px;background:var(--rule);border-radius:2px}
+input[type=range]::-moz-range-track{height:3px;background:var(--rule)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--ink);margin-top:-7.5px;border:0}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--ink);border:0}
+.speed{display:flex;gap:4px}
+.now{margin-top:10px;font-size:15px;min-height:48px}
+.now b{font-weight:500}
+aside h2{font-weight:500;font-size:15px;margin:0 0 8px}
+aside h2+p{margin-top:0}
+.platebox{border:1px solid var(--rule);border-radius:4px;padding:10px 8px 6px}
+.platebox svg{display:block;width:100%;height:auto}
+.check{font-size:14px;margin:10px 0 6px}
+.check .bad{color:var(--red)}
+#reveal{font:inherit;font-size:14px;min-height:40px;padding:0 12px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);border-radius:3px;cursor:pointer}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);margin:8px 0 0}
+.key span{display:inline-flex;align-items:center;gap:5px}
+.log{list-style:none;margin:18px 0 0;padding:0;max-height:min(44vh,420px);overflow:auto;border-top:1px solid var(--rule)}
+.log li{display:grid;grid-template-columns:3.2em minmax(0,1fr);gap:8px;padding:7px 4px;border-bottom:1px solid var(--rule);font-size:14px;cursor:pointer}
+.log li:hover{background:var(--panel)}
+.log li[aria-current=step]{background:var(--panel);box-shadow:inset 3px 0 0 var(--ink)}
+.log .t{font-variant-numeric:tabular-nums;color:var(--mute)}
+.log .p{color:var(--mute)}
+footer{border-top:1px solid var(--rule);padding-top:16px;padding-bottom:36px;font-size:14px;color:var(--mute)}
+footer p{margin:4px 0;max-width:90ch}
+footer b{font-weight:500;color:var(--ink)}
+code{font-family:Menlo,Consolas,monospace;font-size:13px;overflow-wrap:anywhere}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}.stage{height:56vh;min-height:320px}.log{max-height:none}}
+@media(max-width:600px){.stage{height:auto;aspect-ratio:1/1.08;min-height:0}}
+@media(max-width:600px){header{padding-top:18px}.transport{grid-template-columns:auto minmax(0,1fr) auto}.clock{display:none}.speed button{padding:0 9px}.views button{padding:0 9px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div>
+    <h1>Flex digital twin</h1>
+    <p class="sub" id="sub">An Opentrons Flex running the same steps as the protocol file, stroke by stroke, from the simulator.</p>
+  </div>
+  <div class="pick">
+    <div class="field"><label for="proto">Protocol</label><select id="proto"></select></div>
+    <div class="field"><label for="variant">Run</label><select id="variant"></select></div>
+  </div>
+</header>
+<main class="band grid">
+  <section>
+    <div class="stage" id="stage">
+      <canvas id="c" aria-label="3D view of the Flex deck"></canvas>
+      <div id="labels"></div>
+      <div class="hud" id="hud"></div>
+      <div class="pausecard" id="pausecard"></div>
+      <div class="views" role="group" aria-label="Camera">
+        <button type="button" data-view="angle" aria-pressed="true">Angle</button>
+        <button type="button" data-view="top" aria-pressed="false">Top</button>
+        <button type="button" data-view="front" aria-pressed="false">Front</button>
+      </div>
+      <div class="msg" id="msg">Loading the twin...</div>
+    </div>
+    <div class="transport">
+      <button type="button" id="play" aria-label="Play">&#9654;</button>
+      <span class="clock" id="clock">0:00 / 0:00</span>
+      <div class="scrub"><div class="ticks" id="ticks"></div><input type="range" id="scrub" min="0" max="1000" step="1" value="0" aria-label="Run time"></div>
+      <div class="speed" role="group" aria-label="Speed">
+        <button type="button" data-speed="1" aria-pressed="false">1x</button>
+        <button type="button" data-speed="10" aria-pressed="false">10x</button>
+        <button type="button" data-speed="30" aria-pressed="true">30x</button>
+        <button type="button" data-speed="90" aria-pressed="false">90x</button>
+      </div>
+    </div>
+    <div class="now" id="now"></div>
+  </section>
+  <aside>
+    <h2>Top camera</h2>
+    <div class="platebox" id="plate"></div>
+    <div class="key" id="key"></div>
+    <p class="check" id="check"></p>
+    <button type="button" id="reveal" hidden>Show what happened</button>
+    <ol class="log" id="log" aria-label="Run log"></ol>
+  </aside>
+</main>
+<footer class="band" id="foot">
+  <p>Simulated: the timing model, not the robot's clock. After the first real run the robot's own log replaces it.</p>
+</footer>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => units(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ROWS = 'ABCDEFGHIJKLMNOP';
+const PITCH = {x: 164, z: 107}, FOOT = {w: 127.76, d: 85.48};
+const safe = len => RACK_TOP + len + 12;   // nozzle height while travelling: tips clear the tallest labware
+const TIPLEN = {t50: 57.9, t200: 58.35, t1000: 95.6}, TIPCAP = {t50: 50, t200: 200, t1000: 1000};
+const RACK_TOP = 99, TRASH_TOP = 105;
+const KIND = {
+  plate96:  {h: 14.22, bot: 3.55, rows: 8, cols: 12, x0: 14.38, z0: 11.24, p: 9, round: 3.43},
+  plate96s: {h: 14.22, bot: 3.55, rows: 8, cols: 12, x0: 14.38, z0: 11.24, p: 9, round: 3.43},
+  plate384: {h: 14.22, bot: 2.9, rows: 16, cols: 24, x0: 12.13, z0: 8.99, p: 4.5, sq: 3.63},
+  deep96:   {h: 41.4, bot: 3.4, rows: 8, cols: 12, x0: 14.38, z0: 11.24, p: 9, sq: 8.2},
+  pcr96:    {h: 15.7, bot: 0.9, rows: 8, cols: 12, x0: 14.38, z0: 11.24, p: 9, round: 2.67},
+  res12:    {h: 31.4, bot: 4.55, rows: 1, cols: 12, x0: 14.38, z0: 42.74, p: 9, sqx: 8.35, sqz: 71.25},
+};
+const area = k => k.round ? Math.PI * k.round ** 2 : k.sq ? k.sq * k.sq : k.sqx * k.sqz;
+const slotXZ = s => ({x: (+s[1] - 1) * PITCH.x, z: 'ABCD'.indexOf(s[0]) * PITCH.z});
+const arrow = s => String(s).replace(/->/g, '\u2192');
+const fmtT = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const uL = v => `${(+v).toLocaleString('en-US', {maximumFractionDigits: 1})} \u00b5L`;
+const units = x => String(x).replace(/(\d) uL\b/g, '$1 \u00b5L');
+const STEP = {diluent: 'Diluent', compound_prep: 'Top level', serial_dilution: 'Serial dilution', stamp: 'Stamp',
+  plate_cells: 'Plate cells', cells: 'Cells', compound: 'Compound', standards: 'Standards', forskolin: 'Forskolin',
+  detection: 'Detection', neg_control: 'Negative control'};
+const LWNAME = {res12: 'Reservoir', plate96: 'Plate', plate384: 'Plate', deep96: 'Dilution plate', pcr96: 'Stocks', plate96s: 'Standards'};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let idx = [], T = null, V = null, three = null, playing = false, speed = 30, t = 0, last = 0, reveal = false;
+let state = new Map(), applied = -1, tipsNow = null, dirty = true;
+
+// ------------------------------------------------------------------ data
+async function getJSON(u) {
+  const r = await fetch(u);
+  if (!r.ok) throw new Error(`${u}: ${r.status}`);
+  return r.json();
+}
+async function boot() {
+  try {
+    idx = await getJSON('data/index.json');
+  } catch (e) {
+    $('#msg').textContent = 'Could not load the twin data (data/index.json). Open this page from its folder through a web server.';
+    return;
+  }
+  $('#proto').innerHTML = idx.map(d => `<option value="${esc(d.id)}">${esc(d.title)}${d.id === 'dye_deepwell' ? ' (deep-well)' : d.id.endsWith('384') ? ' (384)' : ''}</option>`).join('');
+  const want = location.hash.slice(1);
+  if (idx.some(d => d.id === want)) $('#proto').value = want;
+  await load($('#proto').value);
+}
+async function load(id) {
+  pause();
+  $('#msg').style.display = 'grid';
+  $('#msg').textContent = 'Loading the twin...';
+  try { T = await getJSON(`data/${id}.json`); } catch (e) { $('#msg').textContent = 'Could not load this twin.'; return; }
+  if (location.hash.slice(1) !== id) history.replaceState(null, '', '#' + id);
+  $('#sub').textContent = units(T.subtitle);
+  const vs = Object.entries(T.variants);
+  $('#variant').innerHTML = vs.map(([k, v]) => `<option value="${esc(k)}">${esc(v.label)}</option>`).join('');
+  V = T.variants.clean;
+  $('#ticks').innerHTML = T.steps.map(s => `<i style="left:${(100 * s.t0 / T.seconds).toFixed(2)}%"></i>`).join('');
+  $('#log').innerHTML = logRows();
+  footer();
+  if (!three) three = makeThree();
+  buildScene();
+  $('#msg').style.display = 'none';
+  seek(0);
+  if (!reduce) play(); else seek(T.seconds);
+}
+function logRows() {
+  const rows = [];
+  for (const s of T.steps) rows.push({t0: s.t0, html: `<b>${esc(STEP[s.step] || s.step)}</b>${s.note ? ' <span class="p">' + esc(arrow(s.note)) + '</span>' : ''}`});
+  T.events.filter(e => e.type === 'pause').forEach(e => rows.push({t0: e.t0, html: `<b>Pause</b> <span class="p">${esc(e.text)}</span>`}));
+  rows.sort((a, b) => a.t0 - b.t0);
+  return rows.map(r => `<li data-t="${r.t0}"><span class="t">${fmtT(r.t0)}</span><span>${r.html}</span></li>`).join('');
+}
+function footer() {
+  const loads = T.liquids.map(l => `${esc(l.where)}: ${esc(l.what)}${l.uL ? ', ' + uL(l.uL) : ''}`).join('; ');
+  $('#foot').innerHTML = `<p>Same steps as <code>${esc(T.protocol_file)}</code> (${esc(T.pipette)}, Opentrons Flex). Load: ${loads}.</p>` +
+    `<p>${esc(T.status)} Faults change only what lands in the wells: the robot moves the same way, as a real missed transfer would look in its log.</p>`;
+}
+
+// ------------------------------------------------------------------ 3D
+function makeThree() {
+  const canvas = $('#c');
+  const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: false});
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(34, 1, 5, 6000);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x7d848c, 0.58));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.56);
+  sun.position.set(-200, 700, 500);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, {left: -420, right: 420, top: 420, bottom: -420, near: 100, far: 1600});
+  sun.target.position.set(228, 0, 210);
+  scene.add(sun, sun.target);
+  const orbit = {az: -0.5, el: 0.74, r: 900, tx: 232, ty: 10, tz: 215};
+  return {renderer, scene, camera, orbit, root: null, meshes: {}, pip: null, labels: []};
+}
+const mat = (color, o = {}) => new THREE.MeshStandardMaterial({color, roughness: 0.6, metalness: 0.05, ...o});
+function box(w, h, d, m, x, y, z) {
+  const g = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  g.position.set(x, y, z);
+  g.castShadow = g.receiveShadow = true;
+  return g;
+}
+function deckTexture() {
+  const c = document.createElement('canvas'), S = 2;
+  c.width = 520 * S; c.height = 470 * S;
+  const g = c.getContext('2d');
+  g.fillStyle = '#c8cdd3'; g.fillRect(0, 0, c.width, c.height);
+  g.font = `${13 * S}px Helvetica Neue, Helvetica, Arial`;
+  for (const r of 'ABCD') for (const n of [1, 2, 3]) {
+    const o = slotXZ(r + n), x = (o.x + 24) * S, z = (o.z + 24) * S;
+    g.fillStyle = '#bcc2c9'; g.fillRect(x, z, FOOT.w * S, FOOT.d * S);
+    g.strokeStyle = '#a7aeb6'; g.lineWidth = S; g.strokeRect(x, z, FOOT.w * S, FOOT.d * S);
+    g.fillStyle = '#6f7680'; g.fillText(r + n, x + 4 * S, z + FOOT.d * S + 14 * S);
+  }
+  const tx = new THREE.CanvasTexture(c);
+  tx.anisotropy = 4;
+  return tx;
+}
+function wellPos(kind, slot, row, col) {
+  const k = KIND[kind], o = slotXZ(slot);
+  return {x: o.x + k.x0 + col * k.p, z: o.z + (kind === 'res12' ? k.z0 : k.z0 + row * k.p)};
+}
+function buildScene() {
+  const {scene} = three;
+  if (three.root) { scene.remove(three.root); three.root.traverse(o => { o.geometry && o.geometry.dispose(); }); }
+  const root = new THREE.Group();
+  three.root = root; three.meshes = {}; three.labels = [];
+  const side = mat(0xa9b0b8, {metalness: 0.3});
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(520, 12, 470), [side, side, new THREE.MeshStandardMaterial({map: deckTexture(), roughness: 0.8, metalness: 0.1}), side, side, side]);
+  deck.position.set(236, -6, 211); deck.receiveShadow = true; root.add(deck);
+  // enclosure frame: posts, gantry rails
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(552, 260), mat(0xeef1f4, {transparent: true, opacity: 0.6, side: THREE.DoubleSide}));
+  back.position.set(236, 130, -42); root.add(back);
+  for (const d of T.deck) addLabware(root, d);
+  // pipette and gantry
+  const pip = new THREE.Group();
+  const dark = mat(0x2b3035, {roughness: 0.45}), light = mat(0xe9ecef, {roughness: 0.5});
+  pip.add(box(44, 84, 90, light, 0, 82, 31.5), box(46, 20, 92, dark, 0, 34, 31.5), box(30, 8, 80, dark, 0, 21, 31.5), box(14, 400, 30, mat(0x8d949c, {metalness: 0.4}), 0, 324, 31.5));
+  const nozG = new THREE.CylinderGeometry(2.2, 2.2, 20, 12);
+  for (let k = 0; k < 8; k++) { const n = new THREE.Mesh(nozG, dark); n.position.set(0, 10, k * 9); pip.add(n); }
+  const tips = [], fills = [];
+  for (let k = 0; k < 8; k++) {
+    const tg = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 0.5, 1, 14, 1, true), mat(0xf6f7f8, {transparent: true, opacity: 0.55, side: THREE.DoubleSide}));
+    const fg = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 0.45, 1, 12), mat(0x254296));
+    tg.visible = fg.visible = false; pip.add(tg, fg); tips.push(tg); fills.push(fg);
+  }
+  root.add(pip);
+  three.pip = {g: pip, tips, fills, len: 0};
+  scene.add(root);
+  sizeCanvas();
+}
+function addLabware(root, d) {
+  const o = slotXZ(d.slot), cx = o.x + FOOT.w / 2, cz = o.z + FOOT.d / 2;
+  const clear = mat(0xffffff, {transparent: true, opacity: 0.32, depthWrite: false, roughness: 0.2});
+  const edge = new THREE.LineBasicMaterial({color: 0x9aa1aa});
+  const shell = (h, m) => {
+    const b = box(FOOT.w, h, FOOT.d, m, cx, h / 2, cz);
+    root.add(b);
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(b.geometry), edge); e.position.copy(b.position); root.add(e);
+    return b;
+  };
+  let top = 20;
+  if (d.kind === 'tips') {
+    top = RACK_TOP;
+    shell(62, mat(0xc9d3de, {transparent: true, opacity: 0.55, depthWrite: false}));
+    const len = TIPLEN[d.tips] || 58;
+    const g = new THREE.CylinderGeometry(2.8, 0.6, len, 12, 1, true); g.translate(0, -len / 2, 0);
+    const m = new THREE.InstancedMesh(g, mat(0xf4f6f8, {transparent: true, opacity: 0.85, side: THREE.DoubleSide}), 96);
+    const M = new THREE.Matrix4();
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 12; c++) { const p = wellPos('plate96', d.slot, r, c); M.makeTranslation(p.x, RACK_TOP, p.z); m.setMatrixAt(r * 12 + c, M); }
+    m.castShadow = true; root.add(m);
+    three.meshes['tips:' + d.slot] = {m, kind: 'tips', slot: d.slot, gone: new Set()};
+  } else if (d.kind === 'trash') {
+    top = TRASH_TOP;
+    const m = mat(0x5b626a, {roughness: 0.7});
+    const w = 112, dd = 78, h = TRASH_TOP;
+    root.add(box(w, 6, dd, m, cx, 3, cz), box(4, h, dd, m, cx - w / 2, h / 2, cz), box(4, h, dd, m, cx + w / 2, h / 2, cz), box(w, h, 4, m, cx, h / 2, cz - dd / 2), box(w, h, 4, m, cx, h / 2, cz + dd / 2));
+  } else {
+    const k = KIND[d.kind];
+    top = k.h;
+    shell(k.h, clear);
+    const n = k.rows * k.cols;
+    let g;
+    if (k.round) g = new THREE.CylinderGeometry(k.round * 0.94, k.round * 0.94, 1, 18);
+    else if (k.sq) g = new THREE.BoxGeometry(k.sq * 0.92, 1, k.sq * 0.92);
+    else g = new THREE.BoxGeometry(k.sqx * 0.9, 1, k.sqz * 0.97);
+    g.translate(0, 0.5, 0);
+    const m = new THREE.InstancedMesh(g, mat(0xffffff, {roughness: 0.25}), n);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const M = new THREE.Matrix4().makeScale(0, 0, 0), C = new THREE.Color(0xffffff);
+    for (let i = 0; i < n; i++) { m.setMatrixAt(i, M); m.setColorAt(i, C); }
+    m.castShadow = true; root.add(m);
+    three.meshes[d.kind] = {m, kind: d.kind, slot: d.slot};
+  }
+  three.labels.push({x: cx, y: top + 8, z: o.z + 4, text: `<b>${esc(d.slot)}</b> ${esc(units(d.label))}`});
+}
+function setWell(lw, name, vol, color) {
+  const h = three.meshes[lw];
+  if (!h) return;
+  const k = KIND[lw], row = lw === 'res12' ? 0 : ROWS.indexOf(name[0]), col = +name.slice(1) - 1;
+  const i = row * k.cols + col, p = wellPos(lw, h.slot, row, col);
+  const height = Math.min(vol / area(k), k.h - k.bot - 0.3);
+  const M = new THREE.Matrix4();
+  if (vol > 0.05) M.compose(new THREE.Vector3(p.x, k.bot, p.z), new THREE.Quaternion(), new THREE.Vector3(1, Math.max(height, 0.15), 1));
+  else M.makeScale(0, 0, 0);
+  h.m.setMatrixAt(i, M);
+  h.m.setColorAt(i, new THREE.Color(color || '#ffffff'));
+  h.m.instanceMatrix.needsUpdate = true;
+  if (h.m.instanceColor) h.m.instanceColor.needsUpdate = true;
+}
+
+// ------------------------------------------------------------------ timeline state
+function actionTime(e) { return e.t0 + 0.72 * (e.t1 - e.t0); }
+function resetState() {
+  state = new Map();
+  for (const m of Object.values(three.meshes)) {
+    if (m.kind === 'tips') { m.gone.clear(); const M = new THREE.Matrix4(); for (let r = 0; r < 8; r++) for (let c = 0; c < 12; c++) { const p = wellPos('plate96', m.slot, r, c); M.makeTranslation(p.x, RACK_TOP, p.z); m.m.setMatrixAt(r * 12 + c, M); } m.m.instanceMatrix.needsUpdate = true; }
+    else { const n = KIND[m.kind].rows * KIND[m.kind].cols; for (let i = 0; i < n; i++) m.m.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); m.m.instanceMatrix.needsUpdate = true; }
+  }
+  for (const [lw, w, vol, col] of T.initial) { state.set(lw + ':' + w, {vol, col}); setWell(lw, w, vol, col); }
+  applied = -1; tipsNow = null;
+}
+// one ordered list of things that change the world: well states, tip loads, tip pickups and drops
+function changes() {
+  if (V._ch) return V._ch;
+  const ch = [];
+  for (const [i, wells] of V.wells) ch.push({t: actionTime(T.events[i]), wells});
+  for (const [i, tips] of V.tips) ch.push({t: actionTime(T.events[i]) + 1e-3, tips});
+  T.events.forEach((e, i) => {
+    if (e.type === 'pick') ch.push({t: actionTime(e), pick: e});
+    if (e.type === 'drop') ch.push({t: actionTime(e), drop: true});
+    if (e.type === 'disp') ch.push({t: actionTime(e) + 2e-3, empty: true});
+  });
+  ch.sort((a, b) => a.t - b.t);
+  V._ch = ch;
+  return ch;
+}
+function applyTo(time) {
+  const ch = changes();
+  if (applied >= 0 && ch[applied] && ch[applied].t > time) resetState();
+  while (applied + 1 < ch.length && ch[applied + 1].t <= time) {
+    const c = ch[++applied];
+    if (c.wells) for (const [lw, w, vol, col] of c.wells) { state.set(lw + ':' + w, {vol, col}); setWell(lw, w, vol, col); }
+    if (c.tips) tipsNow = c.tips;
+    if (c.empty) tipsNow = tipsNow ? tipsNow.map(() => [0, '']) : null;
+    if (c.pick) {
+      const m = three.meshes['tips:' + c.pick.slot];
+      if (m) { for (let r = 0; r < 8; r++) { m.m.setMatrixAt(r * 12 + c.pick.col - 1, new THREE.Matrix4().makeScale(0, 0, 0)); } m.m.instanceMatrix.needsUpdate = true; }
+      three.pip.len = TIPLEN[c.pick.tips] || 58; three.pip.cap = TIPCAP[c.pick.tips] || 200; tipsNow = null;
+    }
+    if (c.drop) { three.pip.len = 0; tipsNow = null; }
+  }
+}
+function evAt(time) {
+  const E = T.events;
+  let lo = 0, hi = E.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (E[mid].t0 <= time) lo = mid; else hi = mid - 1; }
+  return lo;
+}
+function target(e) {
+  if (e.type === 'pick') { const p = wellPos('plate96', e.slot, 0, e.col - 1); return {x: p.x, z: p.z, y: RACK_TOP + 2}; }
+  if (e.type === 'drop') { const o = slotXZ(e.slot); return {x: o.x + FOOT.w / 2, z: o.z + FOOT.d / 2 - 31.5, y: TRASH_TOP + 20}; }
+  if (!e.lw) return null;
+  const k = KIND[e.lw], p = wellPos(e.lw, e.slot, e.off || 0, e.col - 1);
+  return {x: p.x, z: e.lw === 'res12' ? p.z - 31.5 : p.z, y: k.bot + (e.z != null ? e.z : 1)};
+}
+function sameSpot(a, b) { return a && b && a.lw && a.lw === b.lw && a.col === b.col && (a.off || 0) === (b.off || 0); }
+function pose(time) {
+  const E = T.events, i = evAt(time), e = E[i];
+  const p = Math.min(1, Math.max(0, (time - e.t0) / Math.max(1e-6, e.t1 - e.t0)));
+  // where the previous event left the pipette
+  const SAFE = safe(three.pip.len);
+  let prev = {x: 236, z: 40, y: SAFE};
+  for (let j = i - 1; j >= 0; j--) { const tg = target(E[j]); if (tg) { prev = sameSpot(E[j], E[j + 1]) ? {...tg} : {x: tg.x, z: tg.z, y: SAFE}; break; } }
+  const tg = target(e);
+  if (!tg) return {...prev, y: prev.y, e};
+  const len = three.pip.len, down = tg.y + (e.type === 'pick' ? 0 : len);
+  const stay = sameSpot(e, E[i + 1]);
+  const here = Math.hypot(prev.x - tg.x, prev.z - tg.z) < 0.01 && prev.y < SAFE;
+  const ease = q => q < 0 ? 0 : q > 1 ? 1 : q * q * (3 - 2 * q);
+  let x = tg.x, z = tg.z, y;
+  if (here) {
+    y = down;
+    if (!stay && p > 0.8) y = down + (SAFE - down) * ease((p - 0.8) / 0.2);
+  } else {
+    const m = ease(p / 0.42);
+    x = prev.x + (tg.x - prev.x) * m; z = prev.z + (tg.z - prev.z) * m;
+    y = p < 0.42 ? SAFE : p < 0.58 ? SAFE + (down - SAFE) * ease((p - 0.42) / 0.16) : down;
+    if (!stay && p > 0.86) y = down + (SAFE - down) * ease((p - 0.86) / 0.14);
+  }
+  if (e.type === 'mix' && p > 0.05 && p < 0.9) y = down + 5 * Math.abs(Math.sin((p - 0.05) / 0.85 * Math.PI * (e.reps || 3)));
+  return {x, z, y, e};
+}
+
+// ------------------------------------------------------------------ frame
+function sizeCanvas() {
+  const s = $('#stage'), w = s.clientWidth, h = s.clientHeight;
+  three.renderer.setSize(w, h, false);
+  three.camera.aspect = w / Math.max(1, h);
+  three.camera.updateProjectionMatrix();
+  three.renderer.setClearColor(getComputedStyle(document.body).backgroundColor);
+  dirty = true;
+}
+function placeCamera() {
+  const o = three.orbit, c = three.camera, r = o.r * Math.max(1, 1.45 / Math.max(0.3, c.aspect)); // pull back on narrow screens so the deck stays in frame
+  c.position.set(o.tx + r * Math.cos(o.el) * Math.sin(o.az), o.ty + r * Math.sin(o.el), o.tz + r * Math.cos(o.el) * Math.cos(o.az));
+  c.lookAt(o.tx, o.ty, o.tz);
+}
+function drawPip(ps) {
+  const P = three.pip;
+  P.g.position.set(ps.x, ps.y, ps.z);
+  for (let k = 0; k < 8; k++) {
+    const tg = P.tips[k], f = P.fills[k];
+    tg.visible = P.len > 0;
+    tg.scale.set(1, P.len, 1); tg.position.set(0, -P.len / 2, k * 9);
+    const load = tipsNow && tipsNow[k] ? tipsNow[k] : null;
+    const frac = load && load[0] > 0 ? Math.min(1, load[0] / (P.cap || 200)) : 0;
+    f.visible = P.len > 0 && frac > 0;
+    if (f.visible) {
+      const fl = Math.max(2, P.len * 0.62 * Math.cbrt(frac));
+      f.scale.set(1, fl, 1); f.position.set(0, -P.len + fl / 2 + 0.6, k * 9);
+      f.material.color.set(load[1] || '#d6e8f7');
+    }
+  }
+}
+function labels() {
+  const s = $('#stage'), w = s.clientWidth, h = s.clientHeight, v = new THREE.Vector3();
+  $('#labels').innerHTML = three.labels.map(l => {
+    v.set(l.x, l.y, l.z).project(three.camera);
+    if (v.z > 1) return '';
+    return `<span class="lab" style="left:${((v.x + 1) / 2 * w).toFixed(0)}px;top:${((1 - v.y) / 2 * h).toFixed(0)}px">${l.text}</span>`;
+  }).join('');
+}
+function hud(ps) {
+  const e = ps.e, step = T.steps.find(s => s.id === e.group);
+  const what = {pick: 'Pick up tips', aspi: 'Aspirate', disp: 'Dispense', mix: 'Mix', drop: 'Drop tips', pause: 'Pause'}[e.type];
+  let where = '';
+  if (e.type === 'pick') where = `${e.slot}, column ${e.col}`;
+  else if (e.lw) where = `${LWNAME[e.lw]} ${e.lw === 'res12' ? 'A' + e.col : 'column ' + e.col}`;
+  else if (e.type === 'drop') where = 'trash';
+  const vol = e.vol && e.type !== 'mix' ? ` ${uL(e.vol)}` : e.type === 'mix' ? ` ${e.reps} x ${uL(e.vol)}` : '';
+  $('#hud').innerHTML = `<span class="act">${what}${vol}</span> <span class="mute">${esc(where)}</span>`;
+  $('#now').innerHTML = step ? `<b>${esc(STEP[step.step] || step.step)}</b> ${esc(arrow(step.note || ''))}` : e.type === 'pause' ? `<b>Pause</b> ${esc(e.text)}` : '';
+  const pc = $('#pausecard');
+  if (e.type === 'pause' && t >= e.t0) { pc.style.display = 'block'; pc.innerHTML = `<b>Pause.</b> ${esc(e.text)}${e.offdeck_min ? ` <span class="mute">(${e.offdeck_min >= 120 ? Math.round(e.offdeck_min / 60) + ' h' : e.offdeck_min + ' min'} off deck, not played)</span>` : ''}`; }
+  else pc.style.display = 'none';
+  const lis = document.querySelectorAll('#log li');
+  let cur = null;
+  lis.forEach(li => { if (+li.dataset.t <= t + 1e-6) cur = li; });
+  lis.forEach(li => li.toggleAttribute('aria-current', false));
+  if (cur) { cur.setAttribute('aria-current', 'step'); const L = $('#log'); if (playing && (cur.offsetTop < L.scrollTop || cur.offsetTop > L.scrollTop + L.clientHeight - 40)) L.scrollTop = cur.offsetTop - 60; }
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (!T || !three || !three.root) return;
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (playing) { t = Math.min(T.seconds, t + dt * speed); if (t >= T.seconds) pause(); dirty = true; }
+  if (!dirty) return;
+  dirty = false;
+  applyTo(t);
+  const ps = pose(t);
+  drawPip(ps);
+  placeCamera();
+  three.renderer.render(three.scene, three.camera);
+  labels(); hud(ps); plate();
+  $('#scrub').value = String(Math.round(1000 * t / T.seconds));
+  $('#clock').textContent = `${fmtT(t)} / ${fmtT(T.seconds)}`;
+}
+
+// ------------------------------------------------------------------ top camera (2D) and the check
+function plate() {
+  const lw = T.main_plate, k = KIND[lw], cell = lw === 'plate384' ? 13 : 26, r = cell * 0.42, pl = 18, pt = 16;
+  const W = pl + k.cols * cell + 4, H = pt + k.rows * cell + 4, end = t >= T.seconds - 1e-6;
+  const flagged = new Set(end && V.flagged ? V.flagged : []), truth = new Set(end && reveal && V.truth ? V.truth : []);
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Top camera view of the plate">`;
+  const step = lw === 'plate384' ? 4 : 1;
+  for (let c = 0; c < k.cols; c += step) s += `<text x="${pl + (c + 0.5) * cell}" y="11" font-size="10" text-anchor="middle" fill="currentColor" opacity=".55">${c + 1}</text>`;
+  for (let rr = 0; rr < k.rows; rr += step) s += `<text x="7" y="${pt + (rr + 0.5) * cell + 3.5}" font-size="10" text-anchor="middle" fill="currentColor" opacity=".55">${ROWS[rr]}</text>`;
+  for (let rr = 0; rr < k.rows; rr++) for (let c = 0; c < k.cols; c++) {
+    const name = ROWS[rr] + (c + 1), st = state.get(lw + ':' + name), x = pl + (c + 0.5) * cell, y = pt + (rr + 0.5) * cell;
+    const fill = st && st.vol > 0.05 ? st.col : 'none';
+    s += `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="currentColor" stroke-opacity=".22" stroke-width=".8"><title>${name}: ${st ? uL(st.vol) : 'empty'}</title></circle>`;
+    if (truth.has(name)) s += `<circle cx="${x}" cy="${y}" r="${r + 2.6}" fill="none" stroke="#c0392b" stroke-width="1.4" stroke-dasharray="3 2"/>`;
+    if (flagged.has(name)) s += `<circle cx="${x}" cy="${y}" r="${r - 3.2}" fill="none" stroke="currentColor" stroke-width="1.6"/>`;
+  }
+  $('#plate').innerHTML = s + '</svg>';
+  const ck = $('#check'), rb = $('#reveal');
+  if (!V.flagged) { ck.textContent = V.fault ? `Injected for this run: ${units(V.fault)}.` : 'Clean run: every stroke lands as planned.'; rb.hidden = true; $('#key').innerHTML = ''; return; }
+  $('#key').innerHTML = `<span><svg width="14" height="14"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>flagged by the check</span>` +
+    (reveal ? `<span><svg width="16" height="16"><circle cx="8" cy="8" r="6.6" fill="none" stroke="#c0392b" stroke-width="1.4" stroke-dasharray="3 2"/></svg>changed by the fault</span>` : '');
+  if (!end) { ck.textContent = 'The check reads the finished plate: camera volumes and colour, row against row.'; rb.hidden = true; return; }
+  rb.hidden = V.fault == null;
+  rb.textContent = reveal ? 'Hide what happened' : 'Show what happened';
+  const fl = V.flagged.length ? `flagged ${[...V.flagged].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).join(', ')}` : 'flagged nothing';
+  ck.innerHTML = `The check ${esc(fl)}.` + (reveal && V.fault ? ` <span class="bad">${esc(V.fault)}.</span>` : '');
+}
+
+// ------------------------------------------------------------------ controls
+function play() { if (!T) return; if (t >= T.seconds - 1e-6) t = 0; playing = true; $('#play').innerHTML = '&#10074;&#10074;'; $('#play').setAttribute('aria-label', 'Pause'); dirty = true; }
+function pause() { playing = false; $('#play').innerHTML = '&#9654;'; $('#play').setAttribute('aria-label', 'Play'); dirty = true; }
+function seek(x) { t = Math.max(0, Math.min(T.seconds, x)); dirty = true; }
+$('#play').addEventListener('click', () => playing ? pause() : play());
+$('#scrub').addEventListener('input', e => { pause(); seek(+e.target.value / 1000 * T.seconds); });
+document.querySelectorAll('.speed button').forEach(b => b.addEventListener('click', () => {
+  speed = +b.dataset.speed; document.querySelectorAll('.speed button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+}));
+$('#proto').addEventListener('change', e => load(e.target.value));
+$('#variant').addEventListener('change', e => { V = T.variants[e.target.value]; reveal = false; resetState(); dirty = true; });
+$('#reveal').addEventListener('click', () => { reveal = !reveal; dirty = true; });
+$('#log').addEventListener('click', e => { const li = e.target.closest('li'); if (li) { pause(); seek(+li.dataset.t + 0.01); } });
+const VIEWS = {angle: {az: -0.5, el: 0.74, r: 900, tx: 232, ty: 10, tz: 215}, top: {az: 0, el: 1.52, r: 760, tx: 232, ty: 0, tz: 215}, front: {az: 0, el: 0.3, r: 900, tx: 232, ty: 70, tz: 215}};
+document.querySelectorAll('.views button').forEach(b => b.addEventListener('click', () => {
+  Object.assign(three.orbit, VIEWS[b.dataset.view]);
+  document.querySelectorAll('.views button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  dirty = true;
+}));
+const stage = $('#stage'), ptr = new Map();
+let pinch = 0;
+stage.addEventListener('pointerdown', e => { stage.setPointerCapture(e.pointerId); ptr.set(e.pointerId, {x: e.clientX, y: e.clientY}); });
+stage.addEventListener('pointermove', e => {
+  if (!ptr.has(e.pointerId) || !three) return;
+  const p = ptr.get(e.pointerId), dx = e.clientX - p.x, dy = e.clientY - p.y;
+  ptr.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (ptr.size === 2) {
+    const [a, b] = [...ptr.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinch) three.orbit.r = Math.min(2400, Math.max(300, three.orbit.r * pinch / d));
+    pinch = d;
+  } else {
+    three.orbit.az -= dx * 0.006;
+    three.orbit.el = Math.min(1.53, Math.max(0.08, three.orbit.el + dy * 0.005));
+  }
+  document.querySelectorAll('.views button').forEach(x => x.setAttribute('aria-pressed', 'false'));
+  dirty = true;
+});
+const up = e => { ptr.delete(e.pointerId); if (ptr.size < 2) pinch = 0; };
+stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+stage.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); three.orbit.r = Math.min(2400, Math.max(300, three.orbit.r * (1 + Math.sign(e.deltaY) * 0.08))); dirty = true; }, {passive: false});
+stage.addEventListener('dblclick', () => { Object.assign(three.orbit, VIEWS.angle); dirty = true; });
+document.addEventListener('keydown', e => {
+  if (e.target.closest('select,input')) return;
+  if (e.code === 'Space') { e.preventDefault(); playing ? pause() : play(); }
+  if (e.key === 'ArrowRight') { pause(); seek(t + 5); }
+  if (e.key === 'ArrowLeft') { pause(); seek(t - 5); }
+});
+const ro = new ResizeObserver(() => { if (three) sizeCanvas(); });
+ro.observe(stage);
+const mo = new MutationObserver(() => { if (three) sizeCanvas(); });
+mo.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (three) sizeCanvas(); });
+addEventListener('hashchange', () => { const id = location.hash.slice(1); if (idx.some(d => d.id === id) && (!T || T.id !== id)) { $('#proto').value = id; load(id); } });
+if (!window.THREE) { $('#msg').textContent = 'The 3D library did not load (three.js from cdnjs).'; }
+else { requestAnimationFrame(frame); boot(); }
+}
+</script>
+</body>
+</html>
