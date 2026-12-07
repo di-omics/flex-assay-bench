@@ -404,14 +404,16 @@ def test_page_is_ascii_with_named_entities_only(page):
 def test_page_is_self_contained_type_only(page):
     for tag in ("<script", "<img", "<svg", "<link", "<iframe", "<canvas"):
         assert tag not in page
-    assert not re.search(r"\b(src|href)=", page)
+    assert not re.search(r"\bsrc=", page)
+    assert re.findall(r'\bhref="([^"]*)"', page) == [B.STUDIO45_GUIDE]
     assert 'name="viewport"' in page and "max-width:720px" in page and "font-size:16px" in page
     assert '"Helvetica Neue",Helvetica,Arial' in page and "font-weight:300" in page and "@media print" in page
 
 
 def test_bench_writing_rules(page):
     t = text(page)
-    for must in ("Opentrons App", "Labware Position Check", "PRACTICE", "REAL", "host lab",
+    for must in ("Opentrons App", "Labware Position Check", "PRACTICE", "REAL",
+                 f"100 {MU}L dyed-water example", f"Studio 45 race guide (80 {MU}L per well)",
                  "READ", "STD", "DW", "RES"):
         assert must in t, must
     assert not re.search(r"[\w.+-]+@[\w-]+\.\w+", page)       # no email addresses

@@ -1,4 +1,4 @@
-"""Thursday bench sheet: the filmed dyed-water dilution on the Flex.
+"""Bench sheet for this repository's 100 uL dyed-water dilution example.
 
   python -m flexbench.benchsheet               write bench/thursday_dye_run.html
   python -m flexbench.benchsheet --out F.html  write it somewhere else
@@ -25,12 +25,12 @@ from . import labware as L
 from .design import DEAD_RES_UL, Config, build
 from .protocols import SPECS
 from .render_flex import API_LEVEL, EXECUTOR, _ops_for_robot
+from .report import STUDIO45_GUIDE
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "bench" / "thursday_dye_run.html"
 PROTO_DIR = ROOT / "protocols"
 
-WHEN = "Thursday 10 December 2026, 1 PM"
 LAYOUTS = ("plate", "deep_well")      # Run 1, Run 2
 
 # Hand standard (STD): every level is made at LEVEL_UL in its own 1.5 mL tube, then the plan's
@@ -610,10 +610,11 @@ def render(sh: dict) -> str:
     well = pred["read_volume_uL"]
     h = ["<!DOCTYPE html>", '<html lang="en"><head><meta charset="utf-8">',
          '<meta name="viewport" content="width=device-width, initial-scale=1">',
-         f"<title>Flex dye run, {esc(WHEN)}</title>", f"<style>{CSS}</style></head><body><main>"]
+         f"<title>Flex assay bench | {vol(well)} dye example</title>", f"<style>{CSS}</style></head><body><main>"]
     a = h.append
-    a("<h1>Dyed-water dilution on the Flex</h1>")
-    a(f'<p class="m">{esc(WHEN)}, host lab. Bench sheet built from the plans.</p>')
+    a(f"<h1>{vol(well)} dyed-water example on the Flex</h1>")
+    a(f'<p>For Thursday, December 10, follow the <a href="{STUDIO45_GUIDE}">Studio 45 race guide '
+      '(80 &micro;L per well)</a>.</p>')
     bad = [r for r in runs if r["problems"]]
     if bad:
         a('<p class="stop"><b>STOP.</b> ' + "; ".join(
