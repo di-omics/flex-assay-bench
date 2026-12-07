@@ -379,6 +379,69 @@ def test_an_error_body_that_is_not_json_is_shown_raw(monkeypatch):
     assert d["call"] == "invalid" and d["rationale"] == "HTTP 413 <html>413 Too Large</html>"
 
 
+# ----------------------------------------------------------------------------- no answer vs an invalid answer
+
+@pytest.mark.parametrize("script, kwargs, why", [
+    ([http_error(500), http_error(503), http_error(502)], {}, "after 3 attempts"),
+    ([http_error(429, "insufficient_quota", "You exceeded your current quota.", "insufficient_quota")], {},
+     "HTTP 429"),
+    ([TimeoutError("timed out")], {}, "network error"),
+    ([], {"timeout_s": 0.5}, "no time left"),
+    ([b"<html>502</html>"], {}, "not JSON"),
+    ([response(status="failed", error={"code": "server_error", "message": "The model failed"}, usage={})], {},
+     "server_error: The model failed"),
+], ids=["5xx after retries", "quota", "timeout", "time budget spent", "unreadable body", "status failed"])
+def test_a_call_that_got_no_answer_is_marked_no_answer(monkeypatch, script, kwargs, why):
+    """bench --retry-invalid asks these again: the model never answered (status failed is the API's own
+    error, as an HTTP 5xx would be)."""
+    monkeypatch.setattr(urllib.request, "urlopen", FakeAPI(script))
+    d = op.decide(PACKET, FAKE_KEY, sleep=no_wait, **kwargs)
+    assert d["call"] == "invalid" and why in d["rationale"] and d["no_answer"] is True
+
+
+@pytest.mark.parametrize("resp, why", [
+    (response(text="I think the response is genuine."), "not JSON"),
+    (response(text=json.dumps(dict(GOOD, suspect_wells="B11"))), "suspect_wells must be"),
+    (response(text='{"call": "gen', status="incomplete", incomplete={"reason": "max_output_tokens"}),
+     "--max-output-tokens"),
+    (response(text=json.dumps(GOOD), status="incomplete", incomplete={"reason": "content_filter"}), "content_filter"),
+    (response(refusal="I can't help with that request."), "declined"),
+], ids=["not JSON", "wrong shape", "cut off at the cap", "filtered", "refusal"])
+def test_an_invalid_reply_from_the_model_stands(monkeypatch, resp, why):
+    """Asking these again would give the model extra tries, so they carry no no_answer mark."""
+    monkeypatch.setattr(urllib.request, "urlopen", FakeAPI([resp]))
+    d = op.decide(PACKET, FAKE_KEY, sleep=no_wait)
+    assert d["call"] == "invalid" and why in d["rationale"] and "no_answer" not in d
+
+
+def test_nothing_sent_is_no_answer(monkeypatch, capsys, network_guard):
+    assert op.API_KEY_ENV == "OPENAI_API_KEY"
+    for packet, key, kw in ((PACKET, None, {}), ([PACKET], FAKE_KEY, {}), (dict(PACKET, hidden={}), FAKE_KEY, {}),
+                            (PACKET, "sk-proj-abc\ndef-0000", {}), (PACKET, FAKE_KEY, {"effort": "none"})):
+        d = op.decide(packet, key, sleep=no_wait, **kw)
+        assert d["call"] == "invalid" and d["no_answer"] is True, d["rationale"]
+    code, d, _, _ = run_main(monkeypatch, capsys, PACKET, [])          # no key in the environment
+    assert code == 1 and d["no_answer"] is True and "OPENAI_API_KEY is not set" in d["rationale"]
+    monkeypatch.setenv("OPENAI_API_KEY", FAKE_KEY)
+    for stdin, argv in (("not json", []), (PACKET, ["--effort", "none"]), (PACKET, ["--timeout", "0"])):
+        code, d, _, _ = run_main(monkeypatch, capsys, stdin, argv)
+        assert code == 1 and d["call"] == "invalid" and d["no_answer"] is True, argv
+    assert network_guard == []
+
+
+def test_an_internal_error_is_no_answer_only_before_a_reply(monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError(f"unexpected {FAKE_KEY}")
+
+    monkeypatch.setattr(urllib.request, "urlopen", FakeAPI([response(GOOD)]))
+    monkeypatch.setattr(op, "parse_response", boom)
+    d = op.decide(PACKET, FAKE_KEY, sleep=no_wait)
+    assert d["rationale"] == "internal error: RuntimeError: unexpected <redacted>" and "no_answer" not in d
+    monkeypatch.setattr(op, "call_api", boom)
+    d = op.decide(PACKET, FAKE_KEY, sleep=no_wait)
+    assert d["call"] == "invalid" and d["no_answer"] is True and FAKE_KEY not in json.dumps(d)
+
+
 # ----------------------------------------------------------------------------- cost
 
 def test_prices_match_the_model_pages():
@@ -492,10 +555,11 @@ def test_dry_run_writes_the_redacted_request_and_sends_nothing(monkeypatch, caps
     monkeypatch.setenv("OPENAI_API_KEY", FAKE_KEY)
     code, d, out, err = run_main(monkeypatch, capsys, PACKET, ["--dry-run", "--max-output-tokens", "20000"])
     assert code == 0 and network_guard == [] and len(out.strip().splitlines()) == 1
+    # nothing was sent, so no answer from the model: bench --retry-invalid would ask it for real
     assert d == {"call": "invalid", "suspect_wells": [], "exclude_wells": [], "next": {"type": "none"},
-                 "rationale": "dry run: nothing sent", "model": "gpt-6.2-astra", "provider": "openai",
-                 "effort": "high", "latency_s": 0.0, "cost_usd": 0.0, "input_tokens": 0, "cached_input_tokens": 0,
-                 "cache_write_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
+                 "rationale": "dry run: nothing sent", "no_answer": True, "model": "gpt-6.2-astra",
+                 "provider": "openai", "effort": "high", "latency_s": 0.0, "cost_usd": 0.0, "input_tokens": 0,
+                 "cached_input_tokens": 0, "cache_write_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
     shown = json.loads(err)
     assert shown["dry_run"] is True and shown["url"] == op.API_URL
     assert shown["headers"] == {"Authorization": "Bearer <redacted>", "Content-Type": "application/json"}
@@ -549,6 +613,7 @@ def test_fairness_same_prompt_budget_and_checks_as_claude(two_cases):
     assert cp.DEFAULT_EFFORT == op.DEFAULT_EFFORT == "high" and cp.EFFORTS == op.EFFORTS
     # one validator for both, and the same reply text becomes the same decision through either adapter
     assert cp.validate_decision is op.validate_decision is dp.validate_decision
+    assert cp.check_key is op.check_key is dp.check_key      # and the same keys refused before sending
     text = "```json\n" + json.dumps(GOOD) + "\n```"
     claude_reply = {"content": [{"type": "text", "text": text}], "stop_reason": "end_turn"}
     assert cp.parse_response(claude_reply) == op.parse_response(response(text=text))

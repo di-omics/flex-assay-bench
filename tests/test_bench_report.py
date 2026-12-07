@@ -411,6 +411,20 @@ def test_a_second_copy_of_a_row_counts_once_and_is_said(rows):
             "the first one counts).") in p.visible_text
 
 
+def test_a_row_whose_repeat_is_not_a_whole_number_is_left_out_and_said(rows):
+    """A list or an object as repeat used to crash bench.summarize; true, false or -1 mean nothing."""
+    bad = ([0], {"k": 0}, True, False, -1, None, 1.5, "1")
+    odd = [dict(r, repeat=b) for r, b in zip([r for r in rows if r["policy"] == MODEL], bad)]
+    p = parse(bench_report.render(rows + odd))
+    check_main(p, bench.summarize(rows), ORDER)
+    assert (f"Left out of every number below: {len(bad)} rows whose repeat is not a whole number of 0 or "
+            "more.") in p.visible_text
+    good, left_out, repeated, bad_repeat = bench_report.usable(rows + odd)
+    assert (len(good), left_out, repeated, bad_repeat) == (len(rows), 0, 0, len(bad))
+    # a row without repeat (written before repeats) still counts
+    assert bench_report.usable([{k: v for k, v in r.items() if k != "repeat"} for r in rows])[1:] == (0, 0, 0)
+
+
 def test_a_model_that_answered_fewer_cases_is_named(rows):
     n_all = bench.summarize(rows)["n_cases"]
     gone = {f"barr-{s:04d}-{i}" for s in SEEDS for i in range(len(cases.KINDS))}

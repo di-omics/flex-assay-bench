@@ -4,7 +4,12 @@ the same budget: one extra experiment.
 - baseline: deterministic rules (camera volumes, series agreement, dilution breaks)
 - naive: always calls the response genuine and tests a higher concentration
 - oracle: reads the hidden cause (a ceiling, never a contender)
-- cmd: any external program (a model wrapper): packet JSON on stdin, decision JSON on stdout
+- cmd: any external program (a model wrapper): packet JSON on stdin, decision JSON on stdout.
+  When it gives no answer (none in time, it could not start, it exited with an error or printed
+  nothing, with no decision, a JSON object with a "call", on its last line), external() writes
+  an invalid decision marked no_answer, as the model adapters mark a call the model never
+  answered; bench --retry-invalid asks those again. Output that is not a decision from a command
+  that exited 0 is its model's own invalid answer: it stands, as an adapter's does.
 """
 from __future__ import annotations
 
@@ -114,8 +119,9 @@ def oracle(p: dict, hidden: dict) -> dict:
 
 
 def _invalid(why: str, seconds: float) -> dict:
+    """The bench's own invalid answer for a command that gave none: no answer from the model."""
     return {"call": "invalid", "suspect_wells": [], "exclude_wells": [], "next": {"type": "none"},
-            "rationale": why, "latency_s": round(seconds, 2)}
+            "rationale": why, "latency_s": round(seconds, 2), "no_answer": True}
 
 
 # Packet keys a model command is never sent. A case_id ends in the index of its hidden kind
@@ -144,8 +150,14 @@ def external(cmd: str, p: dict, timeout: float = 600.0) -> dict:
         d = json.loads(r.stdout.strip().splitlines()[-1])
         if not isinstance(d, dict):   # valid JSON but not a decision object (a number, list, string, null)
             raise ValueError("not a JSON object")
+        if r.returncode != 0 and "call" not in d:     # {"error": ...} from a command that failed: no decision
+            raise ValueError("no decision")
     except Exception:  # noqa: BLE001
         d = {"call": "invalid", "suspect_wells": [], "exclude_wells": [], "next": {"type": "none"},
              "rationale": f"unparseable output: {r.stdout[-200:]} {r.stderr[-200:]}"}
+        # a command that failed or printed nothing gave no answer; output that is not a decision from a
+        # command that exited 0 is its model's own invalid answer, which stands as an adapter's does
+        if r.returncode != 0 or not r.stdout.strip():
+            d["no_answer"] = True
     d.setdefault("latency_s", round(dt, 2))
     return d

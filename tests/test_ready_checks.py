@@ -49,7 +49,7 @@ def test_new_concentration_needs_a_positive_number(camp_gs_cases):
     c = genuine[0]
     base = {"call": "genuine", "suspect_wells": [], "exclude_wells": [], "rationale": ""}
     assert score.score(c, {**base, "next": {"type": "new_concentration", "final_uM": 10.0}})["next_choice"] == 1
-    for bad in (None, 0, -1, "10", True):
+    for bad in (None, 0, -1, "10", True, float("inf"), float("nan"), 10 ** 400):
         nxt = {"type": "new_concentration"} if bad is None else {"type": "new_concentration", "final_uM": bad}
         assert score.score(c, {**base, "next": nxt})["next_choice"] == 0, bad
 

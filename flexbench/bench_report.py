@@ -6,7 +6,9 @@ OUT_DIR is the --out folder of `python -m flexbench bench`. The page reads
 OUT_DIR/bench/scores.jsonl (one scored row per line, as bench.save writes), or
 OUT_DIR/bench/rows.jsonl when there is no scores.jsonl (a .jsonl file can also be
 passed by name), and writes one self-contained HTML file, by default
-OUT_DIR/bench/results.html.
+OUT_DIR/bench/results.html. With a rows file, the old rows a bench run moved aside
+to ask again and has no new answer for yet (rows.pending names their side file)
+count too, as the next bench run will count them, and the page says so.
 
 Every score, invalid count, median latency and total cost on the page comes from
 bench.summarize, and so do token totals and the run-to-run spread when summarize
@@ -107,7 +109,13 @@ def esc(x) -> str:
 
 
 def _num(x) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+    """A finite int or float, not a bool; an int too big for a float (JSON allows any length) is not one."""
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return False
+    try:
+        return math.isfinite(x)
+    except OverflowError:
+        return False
 
 
 def _is_int(x) -> bool:
@@ -161,7 +169,7 @@ def find_scores(out_dir) -> pathlib.Path | None:
 def load_rows(path) -> tuple[list[dict], list[int]]:
     """JSON objects, one per line. Returns (rows, numbers of the lines that are not a JSON object)."""
     rows, bad = [], []
-    with open(path, encoding="utf-8", errors="replace") as f:
+    with open(path, encoding="utf-8", errors="replace", newline="\n") as f:     # a lone CR ends no row
         for i, line in enumerate(f, 1):
             line = line.strip()
             if not line:
@@ -178,15 +186,20 @@ def load_rows(path) -> tuple[list[dict], list[int]]:
     return rows, bad
 
 
-def usable(rows) -> tuple[list[dict], int, int]:
-    """Rows bench.summarize can read, as copies, then (rows without a place or scores, repeated rows).
-    Missing latency, cost or version become empty (summarize leaves them out). A second row with
-    the same case, policy and repeat is dropped: the first one counts, as when bench resumes a run."""
-    out, left_out, repeated, seen = [], 0, 0, set()
+def usable(rows) -> tuple[list[dict], int, int, int]:
+    """Rows bench.summarize can read, as copies, then (rows without a place or scores, repeated rows,
+    rows whose repeat is not a whole number of 0 or more). Missing latency, cost or version become
+    empty (summarize leaves them out); a row without repeat (written before repeats) stays. A second
+    row with the same case, policy and repeat is dropped: the first one counts, as when bench resumes
+    a run."""
+    out, left_out, repeated, bad_repeat, seen = [], 0, 0, 0, set()
     for r in rows:
         if (not isinstance(r, dict) or not all(isinstance(r.get(k), str) for k in TEXT_FIELDS)
                 or not all(_num(r.get(m)) for m in bench.METRICS)):
             left_out += 1
+            continue
+        if "repeat" in r and not (_is_int(r["repeat"]) and r["repeat"] >= 0):
+            bad_repeat += 1        # a list or object would crash summarize; true, false or -1 mean nothing
             continue
         if _is_int(r.get("repeat")):
             key = (r["case_id"], r["policy"], r["repeat"])
@@ -201,7 +214,7 @@ def usable(rows) -> tuple[list[dict], int, int]:
         if not isinstance(r.get("decision"), dict):
             r["decision"] = {}     # no decision is no valid call: summarize counts it invalid
         out.append(r)
-    return out, left_out, repeated
+    return out, left_out, repeated, bad_repeat
 
 
 # ----------------------------------------------------------------------------- what the page counts
@@ -253,9 +266,9 @@ def served(rs: list[dict]) -> str:
     """The model versions that answered (model_served, else version), with counts when more than one.
     no_reply answers are left out: with no reply, the model field names only the model that was asked."""
     rs = [r for r in rs if not no_reply(r)]
-    names = Counter(str(r["model_served"]) for r in rs if r.get("model_served"))
+    names = Counter(n for n in (bench._name(r.get("model_served")) for r in rs) if n)
     if not names:
-        names = Counter(str(r["version"]) for r in rs if r.get("version"))
+        names = Counter(n for n in (bench._name(r.get("version")) for r in rs) if n)
     if not names:
         return "-"
     if len(names) == 1:
@@ -517,9 +530,10 @@ def _not_run(pols: list[str]) -> str:
 
 
 def render(rows, *, source: str | None = None, generated: str | None = None,
-           unreadable: list[int] | None = None) -> str:
-    """The whole page as one HTML string (ASCII). rows: dicts as bench._row makes them."""
-    good, left_out, repeated = usable(rows)
+           unreadable: list[int] | None = None, moved: str | None = None) -> str:
+    """The whole page as one HTML string (ASCII). rows: dicts as bench._row makes them; moved: a note
+    on rows counted from a side file (write)."""
+    good, left_out, repeated, bad_repeat = usable(rows)
     summ = bench.summarize(good)
     pols = policy_order(summ.get("policies", {}))
     parts = ['<!DOCTYPE html>',
@@ -535,11 +549,15 @@ def render(rows, *, source: str | None = None, generated: str | None = None,
                     f"({'line' if len(unreadable) == 1 else 'lines'} {_join(shown)})")
     if left_out:
         gaps.append(f"{_plural(left_out, 'row')} without a case, a policy or scores")
+    if bad_repeat:
+        gaps.append(f"{_plural(bad_repeat, 'row')} whose repeat is not a whole number of 0 or more")
     if repeated:
         gaps.append(f"{_plural(repeated, 'repeated row')} (same case, policy and repeat as an earlier row; "
                     "the first one counts)")
     if gaps:
         parts.append(f'<p class="note">Left out of every number below: {esc(_join(gaps))}.</p>')
+    if moved:
+        parts.append(f'<p class="note">{esc(moved)}</p>')
     if not good:
         parts.append("<p>No scored rows to show.</p>")
     else:
@@ -555,12 +573,36 @@ def render(rows, *, source: str | None = None, generated: str | None = None,
 
 # ----------------------------------------------------------------------------- command line
 
+def _moment(src: pathlib.Path) -> tuple:
+    """What a bench run changes as it goes: rows.pending and the rows file's size, time and inode."""
+    try:
+        st = src.stat()
+        stat = (st.st_size, st.st_mtime_ns, st.st_ino)
+    except FileNotFoundError:
+        stat = None
+    return bench.pending_text(src), stat
+
+
 def write(out_dir, html_path=None) -> tuple[pathlib.Path, dict]:
     """Read a bench run's scores and write the page. Returns (page path, summary of the rows shown)."""
     src = find_scores(out_dir)
     if src is None:
         raise FileNotFoundError(f"no bench/scores.jsonl or bench/rows.jsonl under {out_dir}")
-    rows, unreadable = load_rows(src)
+    for _ in range(5):      # a run may write meanwhile: read again until nothing changed during the read
+        before = _moment(src)
+        rows, unreadable = load_rows(src)
+        waiting, sides = (bench.pending_rows(src, rows=rows, text=before[0]) if before[0] is not None
+                          else ([], []))
+        if _moment(src) == before:
+            break
+    moved = None
+    if waiting:             # a run asking calls again, still going or stopped: count its old rows, as it will
+        rows += waiting
+        calls = len({(r["case_id"], r["policy"], r.get("repeat", 0)) for r in waiting})
+        moved = (f"Counted with the old rows of {_plural(calls, 'model call')} that a run moved aside to ask "
+                 f"again and has no new answer for yet ({', '.join(sides)}): a run still going, or one that "
+                 f"was stopped, whose next run puts them back.")
+        print(f"bench_report: note: {moved}", file=sys.stderr)
     good = usable(rows)[0]
     if not good:
         raise ValueError(f"{src} holds no scored rows")
@@ -571,9 +613,11 @@ def write(out_dir, html_path=None) -> tuple[pathlib.Path, dict]:
               f"this page shows {src.name}. To show the newer rows, pass the file: "
               f"python -m flexbench.bench_report {newer}", file=sys.stderr)
     label = f"{src.parent.name}/{src.name}" if src.parent.name else src.name
+    if waiting:
+        label += "".join(f" + {s}" for s in sides)
     path = pathlib.Path(html_path) if html_path else src.parent / "results.html"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render(rows, source=label, unreadable=unreadable), encoding="ascii")
+    path.write_text(render(rows, source=label, unreadable=unreadable, moved=moved), encoding="ascii")
     return path, bench.summarize(good)
 
 

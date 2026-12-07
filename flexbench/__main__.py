@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import pathlib
 import sys
 import time
@@ -70,7 +71,8 @@ def _bench_block(assays, seeds, models, out_dir, fmt="96"):
     t0 = time.time()
     cases_ = bench.make_cases(assays, seeds, fmt=fmt)
     rows = bench.run(cases_, models=models)
-    bench.save(out_dir / "bench", cases_, rows)
+    # its own folder: OUT/bench belongs to `bench` runs (rows.jsonl, scores.jsonl, summary.json)
+    bench.save(out_dir / "milestone_bench", cases_, rows)
     summ = bench.summarize(rows)
     labels = {k: v["label"] for k, v in bench.BUILTIN.items()}
     labels.update({k: bench.PLANNED_MODELS.get(k, k) for k in models})
@@ -208,7 +210,7 @@ def cmd_bench(a) -> int:
     assays, seeds = a.assays.split(","), [int(x) for x in a.seeds.split(",")]
     if a.jobs < 1 or a.repeats < 1:
         sys.exit("--jobs and --repeats must be at least 1")
-    if a.max_cost is not None and not a.max_cost >= 0:
+    if a.max_cost is not None and not (a.max_cost >= 0 and math.isfinite(a.max_cost)):
         sys.exit("--max-cost must be a dollar amount of 0 or more")
     if a.estimate:          # sizes and prices the run; starts no command and sends nothing
         if not models:
@@ -216,25 +218,46 @@ def cmd_bench(a) -> int:
         cases_ = bench.make_cases(assays, seeds)
         print(bench.format_estimate(bench.estimate(cases_, models, repeats=a.repeats)))
         return 0
+    if a.retry_invalid and not a.resume:
+        sys.exit("--retry-invalid works only with --resume: it asks again calls already in OUT/bench/rows.jsonl")
     try:
-        bench.check_commands(models)
+        bench.check_commands(models, keys=not a.resume)     # a resume checks keys once the rows are read back
     except ValueError as e:
         sys.exit(f"bench: {e}")
     t0 = time.time()
     out = pathlib.Path(a.out)
     rows_path = out / "bench" / "rows.jsonl"
-    cases_ = bench.make_cases(assays, seeds)
+
+    def say(line: str) -> None:
+        print(line, flush=True)
+
+    lock = bench.RunLock(rows_path, notice=say)
     try:
-        rows = bench.run(cases_, models=models, jobs=a.jobs, repeats=a.repeats, rows_path=rows_path,
-                         resume=a.resume, max_cost_usd=a.max_cost, log=lambda s: print(s, flush=True))
-    except KeyboardInterrupt:
-        print(f"\nstopped: the finished rows are in {_rel(rows_path)}; run the same command with --resume "
-              "to go on")
-        return 130
-    summ = bench.summarize(rows)
-    run_info = {"models": list(models), "jobs": a.jobs, "repeats": a.repeats, "max_cost_usd": a.max_cost,
-                "resumed_model_rows": rows.resumed, "skipped": rows.skipped, "rows_file": "rows.jsonl"}
-    bench.save(out / "bench", cases_, rows, summary={**summ, "run": run_info})
+        lock.acquire()          # one run per folder, held through save(); --estimate never takes it
+    except bench.RunLocked as e:
+        sys.exit(f"bench: {e}")
+    try:
+        cases_ = bench.make_cases(assays, seeds)
+        try:
+            rows = bench.run(cases_, models=models, jobs=a.jobs, repeats=a.repeats, rows_path=rows_path,
+                             resume=a.resume, max_cost_usd=a.max_cost, log=say, retry_invalid=a.retry_invalid)
+        except KeyboardInterrupt:
+            left = (f" (leave {rows_path.stem}.pending there: the next run puts back the old rows it points to)"
+                    if bench.pending_text(rows_path) is not None else "")
+            print(f"\nstopped: the finished rows are in {_rel(rows_path)}; run the same command with --resume "
+                  f"to go on{left}")
+            return 130
+        except bench.ApiKeyError as e:      # a resume: a model with calls left has no key it can send
+            sys.exit(f"bench: {e}")
+        summ = bench.summarize(rows)
+        run_info = {"models": list(models), "jobs": a.jobs, "repeats": a.repeats, "max_cost_usd": a.max_cost,
+                    "resumed_model_rows": rows.resumed, "skipped": rows.skipped, "rows_file": "rows.jsonl",
+                    "retry_invalid": a.retry_invalid, "retried_model_rows": rows.retried,
+                    "replaced_rows_file": rows.replaced_file, "replaced_cost_usd": rows.replaced_cost_usd,
+                    "stale_model_rows": rows.stale, "kept_by_cost_cap": rows.kept}
+        bench.save(out / "bench", cases_, rows, summary={**summ, "run": run_info})
+    finally:
+        lock.release()          # also on Ctrl-C
     print(f"  bench: {summ['n_cases']} cases, {len(summ['policies'])} policies, {time.time() - t0:.1f} s; "
           f"rows in {_rel(rows_path)}")
     print(json.dumps(summ["policies"], indent=1))
@@ -245,6 +268,9 @@ def cmd_bench(a) -> int:
             print(f"  {s['policy']} {s['case_id']} repeat {s['repeat']}")
         if len(rows.skipped) > 20:
             print(f"  ... and {len(rows.skipped) - 20} more (all in {_rel(out / 'bench' / 'summary.json')})")
+    if rows.kept:
+        print(f"the cost cap kept {len(rows.kept)} model calls from being asked again; their old rows stand. The "
+              "same command with a higher --max-cost (or none) asks them")
     return 0
 
 
@@ -328,17 +354,29 @@ def main(argv=None) -> int:
     b = sub.add_parser("bench", help="held-out cases, every policy")
     b.add_argument("--assays", default=",".join(bench.CASE_ASSAYS))
     b.add_argument("--seeds", default=",".join(str(s) for s in bench.HELD_OUT_SEEDS))
-    b.add_argument("--model", action="append", help="name=command; the command reads a case on stdin")
+    b.add_argument("--model", action="append",
+                   help="name=command; the command reads a case on stdin. A command that runs python -m "
+                        "flexbench.claude_policy or flexbench.openai_policy itself, without --dry-run, needs "
+                        "ANTHROPIC_API_KEY or OPENAI_API_KEY set, with no line break, space, tab, other control "
+                        "character or non-ASCII character inside: the run stops before any call otherwise (with "
+                        "--resume, only for a model with calls left)")
     b.add_argument("--jobs", type=int, default=1, metavar="N", help="model calls at once (default 1)")
     b.add_argument("--repeats", type=int, default=1, metavar="K",
                    help="ask each model every case K times (default 1); model answers vary")
     b.add_argument("--resume", action="store_true",
-                   help="go on from OUT/bench/rows.jsonl: calls already there are not made again")
+                   help="go on from OUT/bench/rows.jsonl: calls already there are not made again, unless the "
+                        "packet a row answered has changed (that call is asked again)")
+    b.add_argument("--retry-invalid", action="store_true",
+                   help=f"with --resume: also ask again the model calls that got no answer ({bench.NO_ANSWER_CAUSES}); "
+                        "their old rows move to rows.replaced-DATE-TIME.jsonl, and a call the cost cap keeps from "
+                        "being asked keeps its old row. A model's own invalid answer stands")
     b.add_argument("--max-cost", type=float, metavar="USD",
                    help="start no new model call once the finished ones cost this much (running calls finish)")
     b.add_argument("--estimate", action="store_true",
                    help="print requests, tokens and dollars for each --model, then exit; sends nothing")
-    b.add_argument("--out", default=str(ROOT / "out"))
+    b.add_argument("--out", default=str(ROOT / "out"),
+                   help="run folder (default: out); a run holds OUT/bench/run.lock until it ends, so a second "
+                        "run on the same folder stops before any call: give every run its own")
     b.set_defaults(fn=cmd_bench)
     i = sub.add_parser("ingest", help="real dye run -> sim-to-real comparison")
     i.add_argument("--run-log", help="run log JSON downloaded from the Opentrons App")

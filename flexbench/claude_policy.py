@@ -9,9 +9,14 @@ suspect_wells, exclude_wells, next, rationale) plus model (the model that
 answered), latency_s (wall time of the API exchange, retries and waits included),
 cost_usd, input_tokens (cached prompt tokens included) and output_tokens (thinking
 included). Any failure prints a decision with call "invalid" and the reason in
-rationale. A packet with a key named hidden, truth(s), affected or is_fault at any
-depth is refused before a request is built. The API key is read from
-ANTHROPIC_API_KEY and is never printed or logged.
+rationale; a failure before a reply is read (no key, bad input, a dry run, an HTTP or
+network error, a timeout) also carries no_answer true, so bench --retry-invalid asks
+it again, while an invalid reply from the model stands. A packet with a key named
+hidden, truth(s), affected or is_fault at any depth is refused before a request is
+built. The API key is read from ANTHROPIC_API_KEY (API_KEY_ENV), is never printed or
+logged, and is scrubbed from any error text; a key an HTTP header cannot carry (a line
+break, a space, a tab or another control character inside it, or a non-ASCII character
+such as a curly quote) is refused before any request.
 
 One Messages API request through urllib (no SDK), retried as below. The settings follow
 the claude-api skill reference (model table cached 2026-11-03), which mirrors the
@@ -53,10 +58,11 @@ import urllib.request
 
 from .decision_prompt import (  # noqa: F401  shared with openai_policy; the old names still resolve here
     CALLS, DECISION_SCHEMA, FORBIDDEN_KEYS, SCHEMA_TEXT, SYSTEM_PROMPT, _WELLS, HiddenFieldError, PolicyError,
-    _is_number, _last_json_object, _next_option, assert_no_hidden, hidden_keys, invalid, user_text,
-    validate_decision,
+    _is_number, _last_json_object, _next_option, assert_no_hidden, check_key, hidden_keys, invalid, no_answer,
+    user_text, validate_decision,
 )
 
+API_KEY_ENV = "ANTHROPIC_API_KEY"   # bench checks it before a run (bench.check_keys)
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2026-10-21"
 DEFAULT_MODEL = "claude-opus-5-5"
@@ -128,6 +134,7 @@ def _error_text(e: urllib.error.HTTPError) -> str:
 def call_api(body: dict, api_key: str, *, fallback: bool = False, retries: int = MAX_RETRIES,
              timeout_s: float = DEFAULT_TIMEOUT_S, sleep=time.sleep, url: str = API_URL) -> tuple[dict, int]:
     """POST the body; retry at most `retries` times, only on 429 or 5xx. Returns (response, attempts)."""
+    check_key(api_key, API_KEY_ENV)     # http.client would put such a key into its error text
     data = json.dumps(body).encode("utf-8")
     t0 = time.monotonic()
     attempt = 0
@@ -218,7 +225,10 @@ _KEY_RE = re.compile(r"sk-ant-[A-Za-z0-9_\-]+")
 def _scrub(text: str, api_key: str | None) -> str:
     """One line, at most 400 characters, with the key (or anything shaped like a key) removed."""
     if api_key:
-        text = text.replace(api_key, "<redacted>")
+        # the key as given and as repr or JSON would escape it; longest first so no piece is left
+        for form in sorted({api_key, repr(api_key)[1:-1], json.dumps(api_key)[1:-1]}, key=len, reverse=True):
+            if form:
+                text = text.replace(form, "<redacted>")
     return " ".join(_KEY_RE.sub("<redacted>", text).split())[:400]
 
 
@@ -230,20 +240,29 @@ def _meta(model: str, effort: str) -> dict:
 def decide(packet, api_key: str | None, *, model: str = DEFAULT_MODEL, max_tokens: int = DEFAULT_MAX_TOKENS,
            effort: str = DEFAULT_EFFORT, fallback: bool = False, timeout_s: float = DEFAULT_TIMEOUT_S,
            sleep=time.sleep) -> dict:
-    """Ask the model for one decision. Policy failures come back as call "invalid", never raised."""
+    """Ask the model for one decision. Failures come back as call "invalid", never raised; those
+    before a reply was read (no key, a key a header cannot carry, bad input, an HTTP or network
+    error, a timeout) also carry no_answer true."""
     t0 = time.monotonic()
     meta = _meta(model, effort)
+    replied = False
     try:
         body = build_request(packet, model, max_tokens, effort, fallback)
         if not api_key:
-            raise PolicyError("ANTHROPIC_API_KEY is not set; no request sent")
+            raise PolicyError(f"{API_KEY_ENV} is not set; no request sent")
         resp, attempts = call_api(body, api_key, fallback=fallback, timeout_s=timeout_s, sleep=sleep)
+        if not isinstance(resp, dict):
+            raise PolicyError("the API response is not a JSON object")     # no answer, as openai_policy says
+        replied = True
         meta.update(usage_meta(resp, model), attempts=attempts)   # billed even if the reply is unusable
         meta["latency_s"] = round(time.monotonic() - t0, 2)
         return {**parse_response(resp), **meta}
     except PolicyError as e:
-        meta["latency_s"] = round(time.monotonic() - t0, 2)
-        return invalid(_scrub(str(e), api_key), **meta)
+        why = str(e)
+    except Exception as e:  # noqa: BLE001  the bench needs a decision whatever happens
+        why = f"internal error: {type(e).__name__}: {e}"
+    meta["latency_s"] = round(time.monotonic() - t0, 2)
+    return (invalid if replied else no_answer)(_scrub(why, api_key), **meta)
 
 
 def _emit(d: dict) -> int:
@@ -270,9 +289,10 @@ def main(argv=None) -> int:
     except SystemExit as e:
         if not e.code:
             return 0                                  # --help
-        return _emit(invalid("bad command line (see stderr)", **_meta(DEFAULT_MODEL, DEFAULT_EFFORT)))
+        return _emit(no_answer("bad command line (see stderr)", **_meta(DEFAULT_MODEL, DEFAULT_EFFORT)))
     meta = _meta(a.model, a.effort)
-    key = os.environ.get("ANTHROPIC_API_KEY", "").strip() or None
+    key = os.environ.get(API_KEY_ENV, "").strip() or None
+    # every failure below is before a request: decide() never raises, so these are no_answer
     try:
         if a.max_tokens < 1 or not a.timeout > 0:
             raise PolicyError("--max-tokens and --timeout must be positive")
@@ -285,14 +305,14 @@ def main(argv=None) -> int:
             shown = request_headers("<redacted>" if key else "<not set>", a.fallback)
             sys.stderr.write(json.dumps({"dry_run": True, "url": API_URL, "headers": shown, "body": body},
                                         indent=1) + "\n")
-            _emit(invalid("dry run", **meta))
+            _emit(no_answer("dry run", **meta))
             return 0
         return _emit(decide(packet, key, model=a.model, max_tokens=a.max_tokens, effort=a.effort,
                             fallback=a.fallback, timeout_s=a.timeout))
     except PolicyError as e:
-        return _emit(invalid(_scrub(str(e), key), **meta))
+        return _emit(no_answer(_scrub(str(e), key), **meta))
     except Exception as e:  # noqa: BLE001  the bench needs a decision line whatever happens
-        return _emit(invalid(_scrub(f"internal error: {type(e).__name__}: {e}", key), **meta))
+        return _emit(no_answer(_scrub(f"internal error: {type(e).__name__}: {e}", key), **meta))
 
 
 if __name__ == "__main__":

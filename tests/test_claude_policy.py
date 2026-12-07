@@ -2,6 +2,7 @@
 and a dry-run pass through bench.run. urllib is mocked: nothing here reaches the network."""
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import os
@@ -193,6 +194,16 @@ def test_unusable_reply_is_invalid_but_still_costed(monkeypatch, text, why):
     assert d["cost_usd"] == pytest.approx(0.0862) and d["output_tokens"] == 2500   # the tokens were billed
 
 
+@pytest.mark.parametrize("uM", [float("inf"), float("nan"), 10 ** 400], ids=["infinity", "NaN", "an int of 401 digits"])
+def test_a_concentration_no_float_can_hold_is_the_wrong_shape(monkeypatch, uM):
+    """An int too big for a float raised OverflowError in the shared check, so the reply became an
+    internal error instead of the model's own answer in the wrong shape."""
+    text = json.dumps(dict(GOOD, call="genuine", next={"type": "new_concentration", "final_uM": uM}))
+    monkeypatch.setattr(urllib.request, "urlopen", FakeAPI([reply(text=text)]))
+    d = cp.decide(PACKET, FAKE_KEY, sleep=no_wait)
+    assert d["call"] == "invalid" and "next must be" in d["rationale"] and "no_answer" not in d
+
+
 def test_truncated_reply_says_to_raise_max_tokens(monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", FakeAPI([reply(text='{"call": "gen', stop="max_tokens")]))
     d = cp.decide(PACKET, FAKE_KEY, sleep=no_wait)
@@ -264,6 +275,106 @@ def test_error_text_never_carries_the_key(monkeypatch, key):
     d = cp.decide(PACKET, key, sleep=no_wait)
     assert d["call"] == "invalid" and key not in json.dumps(d) and "<redacted>" in d["rationale"]
     assert cp._scrub("leaked sk-ant-api03-abcDEF_123-xyz here", None) == "leaked <redacted> here"
+
+
+@pytest.mark.parametrize("key", ["sk-ant-test-0000\n", "sk-ant-test-0000\r\n", "sk-\nant-test-0000",
+                                 "sk-ant test-0000"],
+                         ids=["LF at the end", "CRLF at the end", "LF inside", "a space inside"])
+def test_a_key_a_header_cannot_carry_is_refused_unsent(monkeypatch, key):
+    """openai_policy refused such a key before sending; this adapter sent it, and the error text of
+    http.client, which refuses the header, could carry the key into the row."""
+    api = FakeAPI([reply(GOOD)])
+    monkeypatch.setattr(urllib.request, "urlopen", api)
+    d = cp.decide(PACKET, key, sleep=no_wait)
+    assert api.requests == [] and d["call"] == "invalid" and d["no_answer"] is True
+    assert d["rationale"] == "ANTHROPIC_API_KEY holds characters an HTTP header cannot carry; nothing sent"
+
+
+def test_the_scrub_removes_the_key_as_http_client_and_json_escape_it():
+    """http.client shows a key with a line break as Python escapes it (a backslash, then n); the
+    scrub looked for the key as given only, so that text kept it."""
+    key = "plain-test-key\n0042"
+    conn = http.client.HTTPConnection("localhost")      # nothing connects: putheader only checks the value
+    conn.putrequest("POST", "/v1/messages")
+    with pytest.raises(ValueError) as e:
+        conn.putheader("x-api-key", key)
+    text = f"internal error: {type(e.value).__name__}: {e.value}"
+    assert "plain-test-key" in text
+    assert cp._scrub(text, key) == "internal error: ValueError: Invalid header value b'<redacted>'"
+    assert cp._scrub(json.dumps({"key": key}), key) == '{"key": "<redacted>"}'
+
+
+# ----------------------------------------------------------------------------- no answer vs an invalid answer
+
+class RawResponse(io.BytesIO):
+    """A 200 response whose body is these bytes."""
+    status = 200
+    headers: dict = {}
+
+
+@pytest.mark.parametrize("script, kwargs, why", [
+    ([http_error(529), http_error(529), http_error(529)], {}, "after 3 attempts"),
+    ([http_error(400, "invalid_request_error", "bad request")], {}, "HTTP 400"),
+    ([urllib.error.URLError("no route to host")], {}, "network error"),
+    ([], {"timeout_s": 0.5}, "no time left"),
+], ids=["5xx after retries", "4xx", "network error", "time budget spent"])
+def test_a_call_that_got_no_reply_is_marked_no_answer(monkeypatch, script, kwargs, why):
+    """bench --retry-invalid asks these again: the model never answered."""
+    monkeypatch.setattr(urllib.request, "urlopen", FakeAPI(script))
+    d = cp.decide(PACKET, FAKE_KEY, sleep=no_wait, **kwargs)
+    assert d["call"] == "invalid" and why in d["rationale"] and d["no_answer"] is True
+
+
+def test_no_key_bad_input_and_an_unreadable_body_are_no_answer(monkeypatch, network_guard):
+    for packet, key in ((PACKET, None), ([PACKET], FAKE_KEY), (dict(PACKET, hidden={"kind": "x"}), FAKE_KEY)):
+        d = cp.decide(packet, key, sleep=no_wait)
+        assert d["call"] == "invalid" and d["no_answer"] is True, d["rationale"]
+    assert network_guard == []
+    for raw, why in ((b"<html>502</html>", "the API response body is not JSON"),
+                     (b"[1, 2]", "the API response is not a JSON object")):
+        monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=None, raw=raw: RawResponse(raw))
+        d = cp.decide(PACKET, FAKE_KEY, sleep=no_wait)
+        assert d["rationale"] == why and d["no_answer"] is True
+
+
+@pytest.mark.parametrize("resp, why", [
+    (reply(text="I think the response is genuine."), "not JSON"),
+    (reply(text=json.dumps(dict(GOOD, call="maybe"))), "call must be"),
+    (reply(text='{"call": "gen', stop="max_tokens"), "--max-tokens"),
+    (reply(stop="refusal", details={"type": "refusal", "category": "bio"}), "refusal"),
+], ids=["not JSON", "wrong shape", "cut off at the cap", "refusal"])
+def test_an_invalid_reply_from_the_model_stands(monkeypatch, resp, why):
+    """Asking these again would give the model extra tries, so they carry no no_answer mark."""
+    monkeypatch.setattr(urllib.request, "urlopen", FakeAPI([resp]))
+    d = cp.decide(PACKET, FAKE_KEY, sleep=no_wait)
+    assert d["call"] == "invalid" and why in d["rationale"] and "no_answer" not in d
+
+
+def test_an_internal_error_is_no_answer_only_before_a_reply(monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError(f"unexpected {FAKE_KEY}")
+
+    monkeypatch.setattr(urllib.request, "urlopen", FakeAPI([reply(GOOD)]))
+    monkeypatch.setattr(cp, "parse_response", boom)
+    d = cp.decide(PACKET, FAKE_KEY, sleep=no_wait)
+    assert d["rationale"] == "internal error: RuntimeError: unexpected <redacted>" and "no_answer" not in d
+    assert d["cost_usd"] == pytest.approx(0.0862)          # the reply was billed, and the row says so
+    monkeypatch.setattr(cp, "call_api", boom)
+    d = cp.decide(PACKET, FAKE_KEY, sleep=no_wait)
+    assert d["call"] == "invalid" and d["no_answer"] is True and FAKE_KEY not in json.dumps(d)
+
+
+def test_command_line_failures_send_nothing_and_are_no_answer(monkeypatch, capsys, network_guard):
+    assert cp.API_KEY_ENV == "ANTHROPIC_API_KEY"
+    code, d, _, _ = run_main(monkeypatch, capsys, PACKET, [])          # no key in the environment
+    assert code == 1 and d["no_answer"] is True and "ANTHROPIC_API_KEY is not set" in d["rationale"]
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    for stdin, argv in (("not json", []), (PACKET, ["--max-tokens", "nope"]), (PACKET, ["--max-tokens", "0"])):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(stdin if isinstance(stdin, str) else json.dumps(stdin)))
+        assert cp.main(argv) == 1
+        d = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+        assert d["call"] == "invalid" and d["no_answer"] is True, argv
+    assert network_guard == []
 
 
 # ----------------------------------------------------------------------------- cost
@@ -338,9 +449,10 @@ def test_dry_run_writes_the_redacted_request_and_sends_nothing(monkeypatch, caps
     monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
     code, d, out, err = run_main(monkeypatch, capsys, PACKET, ["--dry-run", "--max-tokens", "20000"])
     assert code == 0 and network_guard == []
+    # nothing was sent, so no answer from the model: bench --retry-invalid would ask it for real
     assert d == {"call": "invalid", "suspect_wells": [], "exclude_wells": [], "next": {"type": "none"},
-                 "rationale": "dry run", "model": "claude-opus-5-5", "latency_s": 0.0, "cost_usd": 0.0,
-                 "input_tokens": 0, "output_tokens": 0, "effort": "high"}
+                 "rationale": "dry run", "no_answer": True, "model": "claude-opus-5-5", "latency_s": 0.0,
+                 "cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0, "effort": "high"}
     shown = json.loads(err)
     assert shown["dry_run"] is True and shown["url"] == cp.API_URL
     assert shown["headers"]["x-api-key"] == "<redacted>"

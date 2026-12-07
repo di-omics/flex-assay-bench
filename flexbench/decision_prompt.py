@@ -1,9 +1,10 @@
-"""The prompt, the decision schema and the reply checks every model policy shares.
+"""The prompt, the decision schema, the reply checks and the API key check every model policy shares.
 
 claude_policy (Anthropic) and openai_policy (OpenAI) both import these names, so both
 models read the same instructions and the same user text (the packet, then the schema),
-are held to the same JSON shape, and have their replies checked by the same
-validate_decision. Nothing here talks to a network.
+are held to the same JSON shape, have their replies checked by the same
+validate_decision, and refuse the same unsendable keys (check_key). Nothing here talks to
+a network.
 """
 from __future__ import annotations
 
@@ -103,6 +104,21 @@ def assert_no_hidden(packet) -> None:
         raise HiddenFieldError("the packet carries hidden-answer keys, nothing sent: " + ", ".join(bad[:8]))
 
 
+# ----------------------------------------------------------------------------- API key
+
+def key_ok(api_key: str) -> bool:
+    """Whether an HTTP header can carry this API key as it is: ASCII, printable, no whitespace.
+    http.client refuses a value with a line break, and its error text holds the value."""
+    return api_key.isascii() and api_key.isprintable() and not any(ch.isspace() for ch in api_key)
+
+
+def check_key(api_key: str, var: str) -> None:
+    """Refuse, before any request, a key a header cannot carry. The message names the variable the
+    key came from (var), never the value."""
+    if not key_ok(api_key):
+        raise PolicyError(f"{var} holds characters an HTTP header cannot carry; nothing sent")
+
+
 def user_text(packet: dict) -> str:
     """The packet as JSON, then the exact decision schema."""
     return ("Case packet (JSON):\n" + json.dumps(packet, separators=(",", ":"))
@@ -130,7 +146,13 @@ def _last_json_object(text: str):
 
 
 def _is_number(x) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+    """A finite int or float, not a bool; an int too big for a float (JSON allows any length) is not one."""
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return False
+    try:
+        return math.isfinite(x)
+    except OverflowError:
+        return False
 
 
 def validate_decision(obj) -> dict:
@@ -164,3 +186,11 @@ def invalid(rationale: str, **meta) -> dict:
     """The decision printed on any failure."""
     return {"call": "invalid", "suspect_wells": [], "exclude_wells": [], "next": {"type": "none"},
             "rationale": rationale, **meta}
+
+
+def no_answer(rationale: str, **meta) -> dict:
+    """invalid() for a call the model never answered: nothing was sent (no key, a key a header cannot
+    carry, bad input, a dry run) or no reply was read (an HTTP or network error, a timeout). Its
+    no_answer field lets bench --retry-invalid ask again; a model's own invalid reply has no such
+    field and stands."""
+    return invalid(rationale, no_answer=True, **meta)

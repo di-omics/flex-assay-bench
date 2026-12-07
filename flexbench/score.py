@@ -58,7 +58,13 @@ def _well(nxt: dict):
 
 
 def _positive(x) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0
+    """A number above 0 that a float can hold: not a bool, NaN, infinity or an int too big for a float."""
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return False
+    try:
+        return math.isfinite(x) and x > 0
+    except OverflowError:       # JSON allows an int of any length; float() of it would raise
+        return False
 
 
 def apply_decision(case: dict, d: dict, seed: int = 0):

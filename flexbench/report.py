@@ -170,7 +170,8 @@ def _bench(b: dict | None) -> str:
         lat = p["latency_median_s"]
         lat_s = "-" if lat is None else (f"{lat * 1000:.1f} ms" if lat < 1 else f"{lat:.1f} s")
         cost = "-" if p["cost_usd_total"] is None else f"${p['cost_usd_total']:.2f}"
-        rows.append(f'<tr{" class=muted" if name == "oracle" else ""}><td>{esc(label)}</td><td>{esc(p["version"])}</td>'
+        ver = p["version"] or "-"       # a model that named no model: no name
+        rows.append(f'<tr{" class=muted" if name == "oracle" else ""}><td>{esc(label)}</td><td>{esc(ver)}</td>'
                     f'<td class="n">{fmt(p["fault_call"])}</td><td class="n">{fmt(p["localization"])}</td>'
                     f'<td class="n">{fmt(p["next_choice"])}</td><td class="n">{fmt(p["recovery"])}</td>'
                     f'<td class="n"><b>{fmt(p["overall"])}</b></td><td class="n">{lat_s}</td>'

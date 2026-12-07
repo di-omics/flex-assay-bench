@@ -11,9 +11,12 @@ requested one when there is no response), provider "openai", effort, latency_s (
 of the API exchange, retries and waits included), cost_usd, input_tokens (cached and
 cache-write tokens included), cached_input_tokens, cache_write_tokens, output_tokens
 (reasoning included) and reasoning_tokens. Any failure prints a decision with call
-"invalid" and the reason in rationale. A packet with a hidden-answer key at any depth is
-refused before a request is built. The API key is read from OPENAI_API_KEY, is never
-printed or logged, and is scrubbed from any error text.
+"invalid" and the reason in rationale; a failure with no answer from the model (no key, bad
+input, a dry run, an HTTP or network error, a timeout, a response with status failed) also
+carries no_answer true, so bench --retry-invalid asks it again, while an invalid reply from
+the model stands. A packet with a hidden-answer key at any depth is refused before a
+request is built. The API key is read from OPENAI_API_KEY (API_KEY_ENV), is never printed
+or logged, and is scrubbed from any error text.
 
 The prompt is the Claude policy's: SYSTEM_PROMPT, user_text(packet) and DECISION_SCHEMA
 come from decision_prompt, and the reply is checked by the same validate_decision.
@@ -91,9 +94,10 @@ import urllib.request
 
 from .decision_prompt import (  # noqa: F401  the prompt and checks the Claude policy uses too
     CALLS, DECISION_SCHEMA, SCHEMA_TEXT, SYSTEM_PROMPT, HiddenFieldError, PolicyError, _last_json_object,
-    assert_no_hidden, invalid, user_text, validate_decision,
+    assert_no_hidden, check_key, invalid, no_answer, user_text, validate_decision,
 )
 
+API_KEY_ENV = "OPENAI_API_KEY"      # bench checks it before a run (bench.check_keys)
 API_URL = "https://api.openai.com/v1/responses"
 DEFAULT_MODEL = "gpt-6.2-astra"
 DEFAULT_MAX_OUTPUT_TOKENS = 16000   # reasoning and reply share this cap; the Claude policy's cap too
@@ -210,16 +214,10 @@ def _retryable(status: int, labels: set) -> bool:
     return status == 429 and not (labels & NO_RETRY_429)
 
 
-def _check_key(api_key: str) -> None:
-    """A key a header cannot carry would put it into an exception text; refuse it first."""
-    if not (api_key.isascii() and api_key.isprintable()) or any(ch.isspace() for ch in api_key):
-        raise PolicyError("OPENAI_API_KEY holds characters an HTTP header cannot carry; nothing sent")
-
-
 def call_api(body: dict, api_key: str, *, retries: int = MAX_RETRIES, timeout_s: float = DEFAULT_TIMEOUT_S,
              sleep=time.sleep, url: str = API_URL) -> tuple[dict, int]:
     """POST the body; retry at most `retries` times, only on 429 (not quota) or 5xx. Returns (response, attempts)."""
-    _check_key(api_key)
+    check_key(api_key, API_KEY_ENV)     # http.client would put such a key into its error text
     data = json.dumps(body).encode("utf-8")
     t0 = time.monotonic()
     attempt = 0
@@ -387,14 +385,19 @@ def _meta(model: str, effort: str) -> dict:
 def decide(packet, api_key: str | None, *, model: str = DEFAULT_MODEL,
            max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS, effort: str = DEFAULT_EFFORT,
            top_level_instructions: bool = False, timeout_s: float = DEFAULT_TIMEOUT_S, sleep=time.sleep) -> dict:
-    """Ask the model for one decision. Every failure comes back as call "invalid", never raised."""
+    """Ask the model for one decision. Every failure comes back as call "invalid", never raised;
+    those with no answer from the model (no key, bad input, an HTTP or network error, a timeout,
+    status failed) also carry no_answer true."""
     t0 = time.monotonic()
     meta = _meta(model, effort)
+    replied = False
     try:
         body = build_request(packet, model, max_output_tokens, effort, top_level_instructions)
         if not api_key:
-            raise PolicyError("OPENAI_API_KEY is not set; no request sent")
+            raise PolicyError(f"{API_KEY_ENV} is not set; no request sent")
         resp, attempts = call_api(body, api_key, timeout_s=timeout_s, sleep=sleep)
+        # status failed is the API's own error (as an HTTP 5xx would be), not an answer from the model
+        replied = resp.get("status") != "failed"
         meta.update(usage_meta(resp, model), attempts=attempts)   # billed even if the reply is unusable
         meta["latency_s"] = round(time.monotonic() - t0, 2)
         return {**parse_response(resp), **meta}
@@ -403,7 +406,7 @@ def decide(packet, api_key: str | None, *, model: str = DEFAULT_MODEL,
     except Exception as e:  # noqa: BLE001  the bench needs a decision whatever happens
         why = f"internal error: {type(e).__name__}: {e}"
     meta["latency_s"] = round(time.monotonic() - t0, 2)
-    return invalid(_scrub(why, api_key), **meta)
+    return (invalid if replied else no_answer)(_scrub(why, api_key), **meta)
 
 
 def _emit(d: dict) -> int:
@@ -431,9 +434,10 @@ def main(argv=None) -> int:
     except SystemExit as e:
         if not e.code:
             return 0                                  # --help
-        return _emit(invalid("bad command line (see stderr)", **_meta(DEFAULT_MODEL, DEFAULT_EFFORT)))
+        return _emit(no_answer("bad command line (see stderr)", **_meta(DEFAULT_MODEL, DEFAULT_EFFORT)))
     meta = _meta(a.model, a.effort)
-    key = os.environ.get("OPENAI_API_KEY", "").strip() or None
+    key = os.environ.get(API_KEY_ENV, "").strip() or None
+    # every failure below is before a request: decide() never raises, so these are no_answer
     try:
         if a.max_output_tokens < MIN_OUTPUT_TOKENS:
             raise PolicyError(f"--max-output-tokens must be at least {MIN_OUTPUT_TOKENS}")
@@ -448,14 +452,14 @@ def main(argv=None) -> int:
             shown = request_headers("<redacted>" if key else "<not set>")
             sys.stderr.write(json.dumps({"dry_run": True, "url": API_URL, "headers": shown, "body": body},
                                         indent=1) + "\n")
-            _emit(invalid("dry run: nothing sent", **meta))
+            _emit(no_answer("dry run: nothing sent", **meta))
             return 0
         return _emit(decide(packet, key, model=a.model, max_output_tokens=a.max_output_tokens, effort=a.effort,
                             top_level_instructions=a.top_level_instructions, timeout_s=a.timeout))
     except PolicyError as e:
-        return _emit(invalid(_scrub(str(e), key), **meta))
+        return _emit(no_answer(_scrub(str(e), key), **meta))
     except Exception as e:  # noqa: BLE001  the bench needs a decision line whatever happens
-        return _emit(invalid(_scrub(f"internal error: {type(e).__name__}: {e}", key), **meta))
+        return _emit(no_answer(_scrub(f"internal error: {type(e).__name__}: {e}", key), **meta))
 
 
 if __name__ == "__main__":

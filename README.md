@@ -19,7 +19,7 @@ any biology.
 - The simulator, the benchmark cases and the camera are simulated. Water results and biology
   results are kept apart.
 - Model runs (Claude Opus 5.5 and Astra 6.2) are wired in but have not been run.
-- 512 tests (`python -m pytest`), about 110 s; `-m "not slow"` skips the simulator checks.
+- 655 tests (`python -m pytest`); `-m "not slow"` skips the simulator checks.
 
 ## Quick start
 
@@ -107,7 +107,18 @@ the same through the OpenAI Responses API (`gpt-6.2-astra` by default) and needs
 (high) and output cap (16,000 tokens), and both replies go through the same validator. The system
 prompt goes to Astra as a developer message ahead of the packet, so both models read it first
 (`--top-level-instructions` sends it as top-level instructions, which GPT-6.2 reads after the
-input). Each row records the model version that answered, latency, tokens and cost.
+input). Each row records the model version that answered, latency, tokens and cost. Cost is
+priced from the token counts each API reports, at list prices: the OpenAI API discounts repeated
+prompt prefixes by itself, while the Claude adapter sends no `cache_control`, so every Claude call
+is billed at the full input price (with `--repeats`, cost per case is not like for like).
+
+A model command prints a decision (a JSON object with a `call`) for every reply its model gives
+(call `invalid` when the reply is unusable). When its model gave no reply, it prints nothing,
+exits with an error without printing a decision, or prints a decision with `"no_answer": true`
+(as the repo adapters do), so `--retry-invalid` can ask again. A model that can read files or
+run code (an agent) must run without access to this repo or the `--out` folder:
+`OUT/bench/rows.jsonl` holds the oracle's answers and the kind of every case, and the held-out
+cases can be rebuilt from the public code and seeds.
 
 A full comparison, priced first:
 
@@ -122,15 +133,42 @@ python -m flexbench.bench_report out/run1
 ```
 
 - `--estimate` prints requests, input tokens and dollars per model, then exits; it sends nothing.
+- A run stops before any call when a command runs `python -m flexbench.claude_policy` or
+  `python -m flexbench.openai_policy` without `--dry-run` and its key (`ANTHROPIC_API_KEY` or
+  `OPENAI_API_KEY`) is not set, or holds a character an HTTP header cannot carry (a line break, a
+  space, a tab or another control character inside it, or a non-ASCII character such as a curly
+  quote; white space around it is trimmed, as the adapters trim it): every answer would be
+  invalid. With `--resume`, only a model that still has calls to make needs its key. Only a
+  command whose first word is the python program (or the Windows launcher `py`) is checked; one
+  that starts with another word (`env`, `op run`, `uv run`, `caffeinate`) is not, as a wrapper
+  may set the key out of the bench's sight. The message names the variable only.
 - `--repeats K` asks each model every case K times. Model answers vary from run to run, so the
   results page shows each repeat and the spread between them.
 - `--jobs N` runs N model calls at once. `--max-cost USD` starts no new call once the finished
   ones cost that much; calls already running finish, so a run can pass the cap by up to N calls.
-- Every answer is written to `OUT/bench/rows.jsonl` as it arrives. `--resume` goes on from that
-  file without asking again; it keeps invalid answers too (a network error, a missing key), so
-  delete those lines to ask again. At the end the run writes `scores.jsonl` and `summary.json`.
-- Give every paid run its own `--out`: 2 runs in one folder overwrite each other, and
-  `milestone` rewrites `out/bench/scores.jsonl`.
+- Every answer is written to `OUT/bench/rows.jsonl` as it arrives, with a hash of the packet it
+  answered. `--resume` goes on from that file without asking again, unless the packet a row
+  answered has changed: that call is asked again and its old row moves aside, as below. Resume in
+  the Python environment the run started in: another numpy or scipy can change the fitted numbers
+  in a packet, and resume then asks those calls again (within `--max-cost`).
+- `--resume --retry-invalid` also asks again the calls that got no answer from the model (a dry
+  run, a missing key, an API or network error, a timeout, a command that could not start, printed
+  nothing, or exited with an error without printing a decision); their old rows move to
+  `rows.replaced-DATE-TIME.jsonl`. A call the cost cap keeps from being asked again keeps its old
+  row. A run stopped first (Ctrl-C, `kill -9`) leaves `rows.pending`, which names that file:
+  leave it there. The next run on that `--out` puts back the old rows of the calls with no new
+  answer yet, as if they had never moved, and `bench_report` counts them meanwhile. A model's own
+  invalid answer (not JSON, the wrong shape, a refusal, cut off at the output cap) stands, also
+  when a command that exited 0 prints it as is: asking again would give that model extra tries.
+  Rows written before `--retry-invalid` existed carry no `no_answer` mark, so it never asks them
+  again: delete those lines to ask again. At the end the run writes `scores.jsonl` and
+  `summary.json`.
+- A run holds `OUT/bench/run.lock` until it ends, so a second run on the same `--out` stops
+  before any call: give every run its own `--out`. The lock goes with its process, even after
+  `kill -9`, and the next run takes over the file; on Windows, delete a killed run's `run.lock`
+  by hand.
+- `milestone` writes its own bench files to `out/milestone_bench/`, apart from `out/bench/`;
+  `python -m flexbench.bench_report out/milestone_bench` shows them.
 - `bench_report` writes `OUT/bench/results.html`: each policy's scores, per assay and per pair of
   kinds, with invalid answers, latency, tokens and cost.
 

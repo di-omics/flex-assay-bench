@@ -31,7 +31,10 @@ LUM_CV = 0.05
 def hill(c_uM: float, ec50_uM: float, h: float) -> float:
     if c_uM <= 0:
         return 0.0
-    return 1.0 / (1.0 + (ec50_uM / c_uM) ** h)
+    try:
+        return 1.0 / (1.0 + (ec50_uM / c_uM) ** h)
+    except OverflowError:       # a concentration so low that (ec50/c)^h is past a float: no response
+        return 0.0
 
 
 def response(truth: dict, c_uM: float) -> float:
