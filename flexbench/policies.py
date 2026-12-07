@@ -118,10 +118,23 @@ def _invalid(why: str, seconds: float) -> dict:
             "rationale": why, "latency_s": round(seconds, 2)}
 
 
+# Packet keys a model command is never sent. A case_id ends in the index of its hidden kind
+# (cases.KINDS: odd = a handling error), so it would give the answer class away. The bench
+# keeps it on its own side to match answers to cases.
+NOT_FOR_MODELS = ("case_id",)
+
+
+def model_packet(p: dict) -> dict:
+    """The packet as a model command receives it."""
+    return {k: v for k, v in p.items() if k not in NOT_FOR_MODELS}
+
+
 def external(cmd: str, p: dict, timeout: float = 600.0) -> dict:
     t0 = time.time()
     try:
-        r = subprocess.run(shlex.split(cmd), input=json.dumps(p), capture_output=True, text=True, timeout=timeout)
+        # errors="replace": output that is not UTF-8 becomes an unparseable answer, not a crash
+        r = subprocess.run(shlex.split(cmd), input=json.dumps(model_packet(p)), capture_output=True, text=True,
+                           errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
         return _invalid(f"no answer within {timeout:g} s", time.time() - t0)
     except OSError as e:      # the command could not start

@@ -14,12 +14,12 @@ any biology.
 
 - All 10 protocols pass `opentrons_simulate` (opentrons 10.1.0). None has run on a robot yet.
 - For all 10, the commands the Opentrons engine produces (`opentrons analyze`) match the
-  simulator's strokes, which the twin replays, one for one, also with heights raised
-  1.5 mm (`engine-check`, run in CI).
+  simulator's strokes one for one, also with heights raised 1.5 mm (`engine-check`, run in CI).
+  The twin replays 8 of them (all but the 2 cAMP 384-well protocols).
 - The simulator, the benchmark cases and the camera are simulated. Water results and biology
   results are kept apart.
-- Model runs (for example Claude Opus 5.5) are wired in but have not been run.
-- 404 tests (`python -m pytest`), about 80 s; `-m "not slow"` skips the simulator checks.
+- Model runs (Claude Opus 5.5 and Astra 6.2) are wired in but have not been run.
+- 512 tests (`python -m pytest`), about 110 s; `-m "not slow"` skips the simulator checks.
 
 ## Quick start
 
@@ -50,6 +50,8 @@ built-in policies on 16 simulated IP-One cases and writes `out/report.html`.
 | `python -m flexbench.photo` | top-down plate photo to a Well,value CSV |
 | `python -m flexbench.plr_flex` | run a plan through PyLabRobot (untested on hardware) |
 | `python -m flexbench.claude_policy` | a Claude model as a benchmark policy |
+| `python -m flexbench.openai_policy` | an OpenAI model (Astra 6.2) as a benchmark policy |
+| `python -m flexbench.bench_report OUT` | the results page of a bench run, `OUT/bench/results.html` |
 
 ## Assays
 
@@ -73,7 +75,8 @@ cover dilution math, pipette range, dead volume, overfilling during the run and 
 Cases come in 4 matched pairs of kinds, each a genuine response and a handling error that look
 alike: `genuine_partial` / `fault_prep`, `genuine_low_potency` / `fault_serial`, `clean` /
 `fault_well`, `genuine_glare` / `fault_partial_well`. A policy sees a packet (plate map, per-well
-camera volumes, robot log summary, reader data); the hidden cause stays apart for scoring.
+camera volumes, robot log summary, reader data); the hidden cause stays apart for scoring. Model
+commands are not sent the case ID, whose last digit is the index of the hidden kind.
 
 Scores per case: the fault call (right or wrong), localization (F1 of the suspect wells), the
 choice of one extra experiment, and curve recovery after its exclusions and extra well (EC50 and
@@ -98,13 +101,44 @@ python -m flexbench bench --model "opus-5.5=python -m flexbench.claude_policy"
 ```
 
 `claude_policy` calls the Anthropic Messages API (`claude-opus-5-5` by default) with only the
-standard library and needs `ANTHROPIC_API_KEY`; `--dry-run` sends nothing. Each row records the
-model, latency and cost. Runs are not deterministic (the model takes no temperature), so repeat
-cases to see the spread.
+standard library and needs `ANTHROPIC_API_KEY`; `--dry-run` sends nothing. `openai_policy` does
+the same through the OpenAI Responses API (`gpt-6.2-astra` by default) and needs
+`OPENAI_API_KEY`. Both send the same system prompt, packet text, JSON schema, reasoning effort
+(high) and output cap (16,000 tokens), and both replies go through the same validator. The system
+prompt goes to Astra as a developer message ahead of the packet, so both models read it first
+(`--top-level-instructions` sends it as top-level instructions, which GPT-6.2 reads after the
+input). Each row records the model version that answered, latency, tokens and cost.
+
+A full comparison, priced first:
+
+```
+python -m flexbench bench --estimate --repeats 3 \
+  --model "opus-5.5=python -m flexbench.claude_policy" \
+  --model "astra-6.2=python -m flexbench.openai_policy"
+python -m flexbench bench --out out/run1 --repeats 3 --jobs 4 --max-cost 100 \
+  --model "opus-5.5=python -m flexbench.claude_policy" \
+  --model "astra-6.2=python -m flexbench.openai_policy"
+python -m flexbench.bench_report out/run1
+```
+
+- `--estimate` prints requests, input tokens and dollars per model, then exits; it sends nothing.
+- `--repeats K` asks each model every case K times. Model answers vary from run to run, so the
+  results page shows each repeat and the spread between them.
+- `--jobs N` runs N model calls at once. `--max-cost USD` starts no new call once the finished
+  ones cost that much; calls already running finish, so a run can pass the cap by up to N calls.
+- Every answer is written to `OUT/bench/rows.jsonl` as it arrives. `--resume` goes on from that
+  file without asking again; it keeps invalid answers too (a network error, a missing key), so
+  delete those lines to ask again. At the end the run writes `scores.jsonl` and `summary.json`.
+- Give every paid run its own `--out`: 2 runs in one folder overwrite each other, and
+  `milestone` rewrites `out/bench/scores.jsonl`.
+- `bench_report` writes `OUT/bench/results.html`: each policy's scores, per assay and per pair of
+  kinds, with invalid answers, latency, tokens and cost.
 
 ## Digital twin
 
-`twin/index.html` replays every protocol on a 3D Flex deck with a top-camera plate view. Each
+`twin/index.html` replays 8 of the 10 protocols (all but the 2 cAMP 384-well ones) on a 3D Flex,
+with a top-camera plate view. The robot's shapes, colours and finishes are matched by eye to
+Opentrons' product photos, not measured. Each
 protocol has a clean run and runs with one missed transfer; the dye check marks what it flags,
 and "Show what happened" reveals the hidden fault. Data: `python -m flexbench twin`. To view it
 locally: `python -m http.server -d twin 8000`, then open `http://localhost:8000/#dye_plate`.
@@ -156,7 +190,7 @@ CSVs and plate-reader grids (a 1..12 header and one row per plate row).
 ```
 flexbench/     plans, protocol renderer, simulator, cases, policies, scoring, report, twin export,
                engine check, robot API helper, PyLabRobot runner, photo reader, bench sheet,
-               Claude policy
+               Claude and OpenAI policies, results page
 protocols/     the rendered Flex protocols (Python API 2.20) and manifest.json
 twin/          the digital twin page and its data
 bench/         the bench sheet for the dyed-water run

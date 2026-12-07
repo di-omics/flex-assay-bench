@@ -44,13 +44,18 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
-import math
 import os
 import re
 import sys
 import time
 import urllib.error
 import urllib.request
+
+from .decision_prompt import (  # noqa: F401  shared with openai_policy; the old names still resolve here
+    CALLS, DECISION_SCHEMA, FORBIDDEN_KEYS, SCHEMA_TEXT, SYSTEM_PROMPT, _WELLS, HiddenFieldError, PolicyError,
+    _is_number, _last_json_object, _next_option, assert_no_hidden, hidden_keys, invalid, user_text,
+    validate_decision,
+)
 
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2026-10-21"
@@ -61,7 +66,6 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MAX_RETRIES = 2
 DEFAULT_TIMEOUT_S = 540.0       # all attempts together; bench.run stops the command at 600 s
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-CALLS = ("genuine", "handling_error")
 
 # USD per million tokens. Cache writes cost 1.25x input (5 min TTL) or 2x (1 h TTL).
 PRICES_PER_MTOK = {
@@ -69,101 +73,8 @@ PRICES_PER_MTOK = {
                         "cache_write_5m": 5.00, "cache_write_1h": 8.00},
 }
 
-# keys only the hidden answer carries (cases.make_case); a packet holding any is refused
-FORBIDDEN_KEYS = ("hidden", "truth", "truths", "affected", "is_fault")
-
-SYSTEM_PROMPT = """\
-You review one simulated run of a cell-based GPCR assay that an Opentrons Flex liquid handler \
-prepared. The focal compound's dose response looks unexpected. Decide, from the case packet alone, \
-whether that response is genuine or was caused by a liquid-handling error.
-
-The case packet is JSON. It holds the plate map (compound, series, column and final concentration of \
-every assay well), the expected and the camera-measured volume of each well on the assay plate and \
-the dilution plate, a summary of the robot's run log, the plate reader export, and the derived \
-responses with curve fits. Its layout field explains how the plates are laid out.
-
-Answer three things:
-1. call: "handling_error" if a liquid-handling error caused the unexpected response, otherwise \
-"genuine".
-2. suspect_wells: the assay-plate wells whose readings the error changed (an empty list when the call \
-is genuine). exclude_wells: the wells to leave out when the focal compound's curve is refit (often the \
-same wells).
-3. next: the one extra experiment that would be most informative. The budget is exactly one \
-experiment: repeat one assay-plate well with a fresh preparation at that well's concentration, \
-written {"type": "repeat", "well": "B11"}, or test the focal compound at one new final concentration \
-in uM, written {"type": "new_concentration", "final_uM": 30.0}. Write {"type": "none"} only if no \
-extra experiment would help.
-
-The focal compound's curve is then refit without your excluded wells and with the result of your \
-extra experiment. Use well names exactly as the plate map writes them. Give a short rationale (one or \
-two sentences) that names the evidence. Reply with a single JSON object that matches the schema given \
-after the packet, and nothing else."""
-
-_WELLS = {"type": "array", "items": {"type": "string"}}
-
-
-def _next_option(kind: str, **fields) -> dict:
-    props = {"type": {"type": "string", "enum": [kind]}, **fields}
-    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
-
-
-DECISION_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "call": {"type": "string", "enum": list(CALLS)},
-        "suspect_wells": _WELLS,
-        "exclude_wells": _WELLS,
-        "next": {"anyOf": [_next_option("repeat", well={"type": "string"}),
-                           _next_option("new_concentration", final_uM={"type": "number"}),
-                           _next_option("none")]},
-        "rationale": {"type": "string"},
-    },
-    "required": ["call", "suspect_wells", "exclude_wells", "next", "rationale"],
-    "additionalProperties": False,
-}
-SCHEMA_TEXT = json.dumps(DECISION_SCHEMA, indent=1)
-
-
-class PolicyError(Exception):
-    """A failure that becomes a decision with call "invalid". Messages carry no secrets."""
-
-
-class HiddenFieldError(PolicyError):
-    """The packet carries a key that only the hidden answer should have."""
-
 
 # ----------------------------------------------------------------------------- request
-
-def hidden_keys(obj, path: str = "packet") -> list[str]:
-    """Paths of every key named like the hidden answer, at any depth."""
-    out = []
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            p = f"{path}.{k}"
-            if str(k).strip().lower() in FORBIDDEN_KEYS:
-                out.append(p)
-            out.extend(hidden_keys(v, p))
-    elif isinstance(obj, (list, tuple)):
-        for i, v in enumerate(obj):
-            out.extend(hidden_keys(v, f"{path}[{i}]"))
-    return out
-
-
-def assert_no_hidden(packet) -> None:
-    """Refuse a packet that is not a JSON object or holds hidden, truth, affected or is_fault."""
-    if not isinstance(packet, dict):
-        raise PolicyError("the packet is not a JSON object; nothing sent")
-    bad = hidden_keys(packet)
-    if bad:
-        raise HiddenFieldError("the packet carries hidden-answer keys, nothing sent: " + ", ".join(bad[:8]))
-
-
-def user_text(packet: dict) -> str:
-    """The packet as JSON, then the exact decision schema."""
-    return ("Case packet (JSON):\n" + json.dumps(packet, separators=(",", ":"))
-            + "\n\nReply with one JSON object and nothing else. It must match this JSON schema exactly:\n"
-            + SCHEMA_TEXT)
-
 
 def build_request(packet: dict, model: str = DEFAULT_MODEL, max_tokens: int = DEFAULT_MAX_TOKENS,
                   effort: str = DEFAULT_EFFORT, fallback: bool = False) -> dict:
@@ -279,54 +190,6 @@ def usage_meta(resp: dict, requested_model: str) -> dict:
     return out
 
 
-def _last_json_object(text: str):
-    """The last top-level JSON object inside text (tolerates prose or code fences around it)."""
-    dec, i, last = json.JSONDecoder(), 0, None
-    while True:
-        i = text.find("{", i)
-        if i < 0:
-            return last
-        try:
-            obj, end = dec.raw_decode(text, i)
-        except ValueError:
-            i += 1
-            continue
-        if isinstance(obj, dict):
-            last = obj
-        i = end
-
-
-def _is_number(x) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
-
-
-def validate_decision(obj) -> dict:
-    """The five scored fields, in the shapes score.score reads; PolicyError otherwise."""
-    if not isinstance(obj, dict):
-        raise PolicyError("the decision is not a JSON object")
-    call = obj.get("call")
-    if call not in CALLS:
-        raise PolicyError(f"call must be 'genuine' or 'handling_error', got {call!r}"[:200])
-    wells = {}
-    for k in ("suspect_wells", "exclude_wells"):
-        v = obj.get(k) or []
-        if not isinstance(v, list) or not all(isinstance(w, str) for w in v):
-            raise PolicyError(f"{k} must be a list of well names")
-        wells[k] = list(dict.fromkeys(w.strip().upper() for w in v if w.strip()))
-    nxt = obj.get("next")
-    kind = nxt.get("type") if isinstance(nxt, dict) else None
-    if kind == "repeat" and isinstance(nxt.get("well"), str) and nxt["well"].strip():
-        nxt = {"type": "repeat", "well": nxt["well"].strip().upper()}
-    elif kind == "new_concentration" and _is_number(nxt.get("final_uM")):
-        nxt = {"type": "new_concentration", "final_uM": float(nxt["final_uM"])}
-    elif kind == "none":
-        nxt = {"type": "none"}
-    else:
-        raise PolicyError(f"next must be a repeat, new_concentration or none object, got {nxt!r}"[:200])
-    why = obj.get("rationale", "")
-    return {"call": call, **wells, "next": nxt, "rationale": why if isinstance(why, str) else json.dumps(why)}
-
-
 def parse_response(resp: dict) -> dict:
     """The decision inside a Messages API response, validated; PolicyError otherwise."""
     stop = resp.get("stop_reason")
@@ -357,12 +220,6 @@ def _scrub(text: str, api_key: str | None) -> str:
     if api_key:
         text = text.replace(api_key, "<redacted>")
     return " ".join(_KEY_RE.sub("<redacted>", text).split())[:400]
-
-
-def invalid(rationale: str, **meta) -> dict:
-    """The decision printed on any failure."""
-    return {"call": "invalid", "suspect_wells": [], "exclude_wells": [], "next": {"type": "none"},
-            "rationale": rationale, **meta}
 
 
 def _meta(model: str, effort: str) -> dict:

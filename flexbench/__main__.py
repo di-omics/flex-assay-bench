@@ -14,6 +14,8 @@ Modules with their own commands:
   python -m flexbench.photo          top-down plate photo -> Well,value CSV for ingest
   python -m flexbench.plr_flex       run a plan through PyLabRobot (untested on hardware)
   python -m flexbench.claude_policy  a Claude model as a benchmark policy (JSON on stdin and stdout)
+  python -m flexbench.openai_policy  an OpenAI model (Astra 6.2) as a benchmark policy, same prompt and schema
+  python -m flexbench.bench_report   results page of a bench run -> OUT/bench/results.html
 """
 from __future__ import annotations
 
@@ -202,10 +204,47 @@ def cmd_plan(a) -> int:
 
 
 def cmd_bench(a) -> int:
+    models = _models(a.model)
+    assays, seeds = a.assays.split(","), [int(x) for x in a.seeds.split(",")]
+    if a.jobs < 1 or a.repeats < 1:
+        sys.exit("--jobs and --repeats must be at least 1")
+    if a.max_cost is not None and not a.max_cost >= 0:
+        sys.exit("--max-cost must be a dollar amount of 0 or more")
+    if a.estimate:          # sizes and prices the run; starts no command and sends nothing
+        if not models:
+            sys.exit("--estimate needs at least one --model name=command")
+        cases_ = bench.make_cases(assays, seeds)
+        print(bench.format_estimate(bench.estimate(cases_, models, repeats=a.repeats)))
+        return 0
+    try:
+        bench.check_commands(models)
+    except ValueError as e:
+        sys.exit(f"bench: {e}")
+    t0 = time.time()
     out = pathlib.Path(a.out)
-    out.mkdir(parents=True, exist_ok=True)
-    b = _bench_block(a.assays.split(","), [int(x) for x in a.seeds.split(",")], _models(a.model), out)
-    print(json.dumps(b["summary"]["policies"], indent=1))
+    rows_path = out / "bench" / "rows.jsonl"
+    cases_ = bench.make_cases(assays, seeds)
+    try:
+        rows = bench.run(cases_, models=models, jobs=a.jobs, repeats=a.repeats, rows_path=rows_path,
+                         resume=a.resume, max_cost_usd=a.max_cost, log=lambda s: print(s, flush=True))
+    except KeyboardInterrupt:
+        print(f"\nstopped: the finished rows are in {_rel(rows_path)}; run the same command with --resume "
+              "to go on")
+        return 130
+    summ = bench.summarize(rows)
+    run_info = {"models": list(models), "jobs": a.jobs, "repeats": a.repeats, "max_cost_usd": a.max_cost,
+                "resumed_model_rows": rows.resumed, "skipped": rows.skipped, "rows_file": "rows.jsonl"}
+    bench.save(out / "bench", cases_, rows, summary={**summ, "run": run_info})
+    print(f"  bench: {summ['n_cases']} cases, {len(summ['policies'])} policies, {time.time() - t0:.1f} s; "
+          f"rows in {_rel(rows_path)}")
+    print(json.dumps(summ["policies"], indent=1))
+    if rows.skipped:
+        print(f"skipped {len(rows.skipped)} model calls: cost cap ${a.max_cost:g} reached. The same command "
+              "with --resume and a higher --max-cost (or none) makes them:")
+        for s in rows.skipped[:20]:
+            print(f"  {s['policy']} {s['case_id']} repeat {s['repeat']}")
+        if len(rows.skipped) > 20:
+            print(f"  ... and {len(rows.skipped) - 20} more (all in {_rel(out / 'bench' / 'summary.json')})")
     return 0
 
 
@@ -290,6 +329,15 @@ def main(argv=None) -> int:
     b.add_argument("--assays", default=",".join(bench.CASE_ASSAYS))
     b.add_argument("--seeds", default=",".join(str(s) for s in bench.HELD_OUT_SEEDS))
     b.add_argument("--model", action="append", help="name=command; the command reads a case on stdin")
+    b.add_argument("--jobs", type=int, default=1, metavar="N", help="model calls at once (default 1)")
+    b.add_argument("--repeats", type=int, default=1, metavar="K",
+                   help="ask each model every case K times (default 1); model answers vary")
+    b.add_argument("--resume", action="store_true",
+                   help="go on from OUT/bench/rows.jsonl: calls already there are not made again")
+    b.add_argument("--max-cost", type=float, metavar="USD",
+                   help="start no new model call once the finished ones cost this much (running calls finish)")
+    b.add_argument("--estimate", action="store_true",
+                   help="print requests, tokens and dollars for each --model, then exit; sends nothing")
     b.add_argument("--out", default=str(ROOT / "out"))
     b.set_defaults(fn=cmd_bench)
     i = sub.add_parser("ingest", help="real dye run -> sim-to-real comparison")

@@ -166,17 +166,20 @@ def _cmd(code: str) -> str:
     return f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}"
 
 
-def test_an_external_command_answers_the_same_packets(fast_cases):
+def test_an_external_command_answers_the_same_packets_without_the_case_id(fast_cases):
+    # the command echoes the packet keys it was sent
     code = ("import json, sys; p = json.load(sys.stdin); "
             "print(json.dumps({'call': 'genuine', 'suspect_wells': [], 'exclude_wells': [], "
-            "'next': {'type': 'new_concentration', 'final_uM': 30.0}, 'rationale': p['case_id'], "
+            "'next': {'type': 'new_concentration', 'final_uM': 30.0}, 'rationale': ','.join(sorted(p)), "
             "'model': 'echo-1', 'cost_usd': 0.001}))")
     cs = fast_cases["barr"][:2]
     rows = bench.run(cs, models={"echo": _cmd(code)})
     mine = [r for r in rows if r["policy"] == "echo"]
     assert [r["case_id"] for r in mine] == [c["packet"]["case_id"] for c in cs]
     assert all(r["version"] == "echo-1" and r["cost_usd"] == 0.001 for r in mine)
-    assert all(r["decision"]["rationale"] == r["case_id"] for r in mine)
+    # every packet key but case_id, whose last digit is the index of the hidden kind
+    want = ",".join(sorted(k for k in cs[0]["packet"] if k != "case_id"))
+    assert all(r["decision"]["rationale"] == want for r in mine) and "case_id" not in want
     assert all(r["latency_s"] is not None for r in mine)
     s = bench.summarize(rows)["policies"]["echo"]
     assert s["invalid"] == 0 and s["cost_usd_total"] == 0.002
