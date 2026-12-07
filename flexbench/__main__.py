@@ -107,10 +107,10 @@ def _next_steps(plan: dict, proto_name: str) -> list[str]:
         "and film the plate from above and from the side. Before starting, confirm the 8-channel "
         f"1000 uL pipette and its mount, 200 uL filter tips, {labware} (if yours differ, the load names change), "
         "and both camera views. Bench sheet: <code>bench/thursday_dye_run.html</code>.",
-        "Right after: download the run log from the App, photograph the plate beside the hand-made standard, "
-        "then <code>python -m flexbench ingest --run-log RUN.json --plate plate.csv --standard standard.csv</code> "
+        "After the 100 &micro;L example, download its run log and photograph its plate beside the hand-made standard. "
+        f"<code>python -m flexbench ingest --layout {plan['config']['dye_layout']} --run-log RUN.json --plate plate.csv --standard standard.csv</code> "
         "fills section 3.",
-        "Then: run Claude Opus 5.5 and Astra 6.2 on the same held-out cases with "
+        "For the simulated assay cases, compare Claude Opus 5.5 and Astra 6.2 with "
         "<code>python -m flexbench bench --model NAME=COMMAND</code> (needs API access; each model's version, "
         "latency and cost are recorded).",
         "Cell assays come after the water run passes. Their results are reported apart from the water results.",
