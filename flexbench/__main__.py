@@ -10,7 +10,7 @@
   python -m flexbench engine-check   each protocol through the Opentrons engine vs what the twin replays
 
 Modules with their own commands:
-  python -m flexbench.benchsheet     Thursday bench sheet -> bench/thursday_dye_run.html
+  python -m flexbench.benchsheet     100 uL dye example -> bench/thursday_dye_run.html
   python -m flexbench.photo          top-down plate photo -> Well,value CSV for ingest
   python -m flexbench.plr_flex       run a plan through PyLabRobot (untested on hardware)
   python -m flexbench.claude_policy  a Claude model as a benchmark policy (JSON on stdin and stdout)
@@ -78,7 +78,7 @@ def _bench_block(assays, seeds, models, out_dir, fmt="96"):
 
 
 def _failed(milestone: dict, protos: list[dict], bench_b: dict | None) -> list[str]:
-    out = ["Robot: no physical run yet. The first is the dyed-water dilution on Thursday 10 December."]
+    out = ["The physical dye run for this example is pending."]
     for p in protos:
         if p.get("ot_ok") is False:
             out.append(f"opentrons_simulate failed on {pathlib.Path(p['file']).name}: {p['ot_sim']}")
@@ -101,8 +101,10 @@ def _next_steps(plan: dict, proto_name: str) -> list[str]:
     labware = ("the NEST 12-well reservoir and the Corning 360 uL flat 96-well plate" if in_plate else
                "the NEST 12-well reservoir, the NEST 2 mL deep-well plate and the Corning 360 uL flat plate")
     return [
-        f"<b>Thursday 10 December, 1 pm, first physical run</b>: <code>protocols/{proto_name}</code> on the Flex "
-        "with water and food dye, filmed from above and from the side. Before starting, confirm the 8-channel "
+        f'For the model comparison, follow the <a href="{report.COMPARISON_GUIDE}">comparison guide '
+        '(80 &micro;L per well)</a>.',
+        f"For this repository’s <b>100 &micro;L dye example</b>, use <code>protocols/{proto_name}</code> "
+        "and film the plate from above and from the side. Before starting, confirm the 8-channel "
         f"1000 uL pipette and its mount, 200 uL filter tips, {labware} (if yours differ, the load names change), "
         "and both camera views. Bench sheet: <code>bench/thursday_dye_run.html</code>.",
         "Right after: download the run log from the App, photograph the plate beside the hand-made standard, "
@@ -151,7 +153,7 @@ def cmd_milestone(a) -> int:
     data = {"version": __version__, "generated": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
             "status_line": "No robot has run these protocols yet.",
             "milestone": milestone, "bench": b, "sim_to_real": {
-                "status": "Predicted values for Thursday's dyed-water run. The observed column fills in after "
+                "status": "Predicted values for this repository's 100 uL dye example. The observed column fills in after "
                           "the run (python -m flexbench ingest).", "rows": ingest.rows(plan)},
             "protocols": [proto], "next": _next_steps(plan, proto_name)}
     data["failed"] = _failed(milestone, [proto], b)
