@@ -81,7 +81,7 @@ def _title(plan: dict, part: str = "") -> tuple[str, str]:
     if a == "dye":
         in_plate = plan["config"].get("dye_layout") == "plate"
         return ("Dyed water, 11-point dilution",
-                "In the 96-well plate: 12-well reservoir + one 96-well plate" if in_plate
+                "Dilution in the read plate itself, from a 12-well reservoir" if in_plate
                 else "Deep-well dilution, then a 100 uL stamp into the read plate")
     names = {"ip1": "IP-One (Gq)", "camp_gs": "cAMP Gs", "camp_gi": "cAMP Gi", "barr": "Beta-arrestin"}
     t = plan["target"]

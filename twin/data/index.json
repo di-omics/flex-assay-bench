@@ -2,7 +2,7 @@
  {
   "id": "dye_plate",
   "title": "Dyed water, 11-point dilution",
-  "subtitle": "In the 96-well plate: 12-well reservoir + one 96-well plate",
+  "subtitle": "Dilution in the read plate itself, from a 12-well reservoir",
   "seconds": 497.0,
   "variants": {
    "clean": "Clean run",
