@@ -23,7 +23,6 @@ import statistics
 
 import numpy as np
 
-from . import labware as L
 from .sim import nominal_run
 
 STEP_LABEL = {"compound_prep": "dye stock into the top column", "diluent": "water into the wells",
@@ -115,16 +114,22 @@ def read_plate_csv(path: pathlib.Path) -> dict[str, float]:
     - rows "Well,value" (A1,0.52), as flexbench.photo writes;
     - a plate-reader grid: a header row 1..12 (or 1..24) and one row per plate row (A,0.51,0.49,...).
       Without a header row the columns are taken as 1, 2, 3, ... in order.
-    Lines starting with # and any other text rows (reader metadata) are skipped."""
+    Lines starting with # and other metadata rows are skipped. Empty readings
+    are missing. A reader error token at a named well is an unusable reading."""
     out, header = {}, None
+
+    def record(well, cell):
+        if cell:
+            try:
+                out[well] = float(cell)
+            except ValueError:
+                out[well] = math.nan
+
     with open(path, newline="") as f:
         for row in csv.reader(r for r in f if not r.startswith("#")):
             cells = [c.strip() for c in row]
             if len(cells) >= 2 and re.fullmatch(r"[A-P]\d{1,2}", cells[0]):
-                try:
-                    out[cells[0]] = float(cells[1])
-                except ValueError:
-                    pass
+                record(cells[0], cells[1])
                 continue
             rest = [c for c in cells[1:] if c]
             if len(rest) >= 6 and not re.fullmatch(r"[A-P]", cells[0] if cells else "") \
@@ -134,10 +139,7 @@ def read_plate_csv(path: pathlib.Path) -> dict[str, float]:
             if cells and re.fullmatch(r"[A-P]", cells[0]) and len(cells) > 2:
                 cols = header or list(range(1, len(cells)))
                 for c, v in zip(cols, cells[1:]):
-                    try:
-                        out[f"{cells[0]}{c}"] = float(v)
-                    except ValueError:
-                        pass
+                    record(f"{cells[0]}{c}", v)
     return out
 
 
@@ -146,12 +148,17 @@ def calibrate(standard: dict[str, float], known: dict[str, float], blank: float)
     Returns a function from a plate value to a dye fraction."""
     xs, ys = [], []
     for w, frac in known.items():
-        if w in standard and standard[w] - blank > 0 and frac > 0:
+        if w in standard and math.isfinite(standard[w] - blank) and standard[w] > blank and frac > 0:
             xs.append(math.log10(frac))
             ys.append(math.log10(standard[w] - blank))
     if len(xs) < 3:
         raise ValueError("need at least 3 readable standard wells")
+    if len(set(ys)) == 1:
+        raise ValueError("standard readings have no signal change")
     p, logk = np.polyfit(xs, ys, 1)
+    if not math.isfinite(p) or p <= 0 or not math.isfinite(logk):
+        raise ValueError("standard readings do not yield an increasing calibration")
+    p, logk = float(p), float(logk)
 
     def to_fraction(v):
         return 10 ** ((math.log10(v - blank) - logk) / p) if v - blank > 0 else 0.0
@@ -160,25 +167,66 @@ def calibrate(standard: dict[str, float], known: dict[str, float], blank: float)
 
 def dilution_vs_plan(plan: dict, plate: dict[str, float], standard: dict[str, float]) -> dict:
     pred = predicted(plan)
-    blank = statistics.median(plate[w] for w in pred["blank_wells"] if w in plate)
-    known = {s["well"]: s["fraction_of_stock"] for s in plan["hand_standard"]}
-    to_frac, cal = calibrate(standard, known, blank)
-    errs, wrong = [], []
-    for w, f in pred["dose_fraction"].items():
-        if w not in plate:
-            continue
-        got = to_frac(plate[w])
-        if got > 0:
-            errs.append(math.log2(got / f))
-        # well identity: the observed level should sit nearer its own planned level than a neighbour's
-        if got <= 0 or abs(math.log2(got / f)) > 0.5:
-            wrong.append(w)
-    # observed fold per step from column medians
-    cols = sorted({int(w[1:]) for w in pred["dose_fraction"]})
-    med = {c: statistics.median(to_frac(plate[f"{L.ROWS[r]}{c}"]) for r in range(8) if f"{L.ROWS[r]}{c}" in plate)
-           for c in cols}
-    folds = [med[c + 1] / med[c] for c in cols[:-1] if med.get(c, 0) > 0 and med.get(c + 1, 0) > 0]
-    return {"calibration": cal, "blank": blank, "median_log2_error": round(statistics.median(errs), 3) if errs else None,
+    targets = pred["dose_fraction"]
+    coverage = {}
+    for kind, wells in (("dye", targets), ("blank", pred["blank_wells"])):
+        missing = [w for w in wells if w not in plate]
+        unusable = [w for w in wells if w in plate and not math.isfinite(plate[w])]
+        coverage[kind] = {"planned": len(wells), "measured": len(wells) - len(missing) - len(unusable),
+                          "missing": missing, "unusable": unusable}
+
+    blanks = [plate[w] for w in pred["blank_wells"] if w in plate and math.isfinite(plate[w])]
+    blank = statistics.median(blanks) if blanks else None
+    cal, to_frac = None, None
+    error = None
+    if blank is None:
+        error = "no usable water blank wells"
+    else:
+        known = {s["well"]: s["fraction_of_stock"] for s in plan["hand_standard"]}
+        try:
+            to_frac, cal = calibrate(standard, known, blank)
+        except ValueError as exc:
+            error = str(exc)
+
+    fractions, errs, wrong, unquantifiable = {}, [], [], []
+    if to_frac:
+        for w, target in targets.items():
+            if w not in plate or not math.isfinite(plate[w]):
+                continue
+            try:
+                got = to_frac(plate[w])
+            except OverflowError:
+                got = math.inf
+            if not math.isfinite(got):
+                unquantifiable.append(w)
+                continue
+            fractions[w] = got
+            if got <= 0:
+                wrong.append(w)
+            else:
+                log_error = math.log2(got) - math.log2(target)
+                errs.append(log_error)
+                if abs(log_error) > 0.5:
+                    wrong.append(w)
+    coverage["dye"].update(scored=len(fractions), on_plan=len(fractions) - len(wrong),
+                           off_plan=len(wrong), unquantifiable=unquantifiable)
+    coverage["complete"] = len(fractions) == len(targets) and len(blanks) == pred["n_blank"]
+
+    cols = sorted({int(w[1:]) for w in targets})
+    med = {}
+    for col in cols:
+        values = [v for w, v in fractions.items() if int(w[1:]) == col]
+        if values:
+            med[col] = statistics.median(values)
+    folds = []
+    for c in cols:
+        if med.get(c, 0) > 0 and med.get(c + 1, 0) > 0:
+            ratio = med[c + 1] / med[c]
+            if math.isfinite(ratio):
+                folds.append(ratio)
+    coverage["fold_steps"] = {"measured": len(folds), "planned": sum(c + 1 in cols for c in cols)}
+    return {"calibration": cal, "calibration_error": error, "coverage": coverage, "blank": blank,
+            "median_log2_error": round(statistics.median(errs), 3) if errs else None,
             "off_by_more_than_1_4_fold": wrong, "fold_median": round(statistics.median(folds), 3) if folds else None}
 
 
@@ -191,9 +239,26 @@ def rows(plan: dict, run_log: dict | None = None, dil: dict | None = None) -> li
                    "planned level"}]
     if dil:
         bad = dil["off_by_more_than_1_4_fold"]
-        out[0]["observed"] = f"{p['n_dose'] - len(bad)} of {p['n_dose']} dye wells on plan" + (
-            f"; off: {', '.join(sorted(bad)[:8])}" if bad else "")
-        out[0]["diff"] = f"{len(bad)} wells"
+        coverage = dil.get("coverage")
+        if coverage:
+            dye, blanks = coverage["dye"], coverage["blank"]
+            if coverage["complete"]:
+                out[0]["observed"] = f"{dye['on_plan']} of {dye['planned']} dye wells on plan" + (
+                    f"; off: {', '.join(sorted(bad)[:8])}" if bad else "")
+                out[0]["diff"] = f"{len(bad)} wells"
+            else:
+                out[0]["observed"] = (f"Incomplete. Measured {dye['measured']}/{dye['planned']} dye wells and "
+                                      f"{blanks['measured']}/{blanks['planned']} blanks. "
+                                      f"{len(dye['missing']) + len(blanks['missing'])} readings missing, "
+                                      f"{len(dye['unusable']) + len(blanks['unusable'])} unusable. ")
+                if dil["calibration_error"]:
+                    out[0]["observed"] += f"Dye wells unscored ({dil['calibration_error']})."
+                else:
+                    out[0]["observed"] += (f"Of {dye['scored']} scored dye wells, {dye['on_plan']} were on plan "
+                                           f"and {dye['off_plan']} off plan.")
+                out[0]["diff"] = f"{dye['planned'] - dye['scored']} unscored dye wells, {len(bad)} off plan"
+        else:
+            out[0]["observed"] = f"{len(bad)} dye wells flagged off plan. Measurement coverage unavailable."
     out.append({"what": "Robot motion time", "predicted": f"{p['seconds'] / 60:.1f} min (timing model)",
                 "how": "run log: sum of command durations, pauses excluded"})
     if run_log:
@@ -212,6 +277,11 @@ def rows(plan: dict, run_log: dict | None = None, dil: dict | None = None) -> li
     if dil and dil.get("fold_median"):
         out[-1]["observed"] = f"{dil['fold_median']:.2f}-fold (median)"
         out[-1]["diff"] = f"{dil['fold_median'] - p['fold']:+.2f}"
+    if dil and dil.get("coverage"):
+        steps = dil["coverage"]["fold_steps"]
+        if steps["measured"] < steps["planned"] or not dil["coverage"]["complete"]:
+            out[-1]["observed"] = (out[-1].get("observed", "Unavailable") +
+                                   f", {steps['measured']}/{steps['planned']} adjacent steps measured")
     out.append({"what": "Volume per well", "predicted": f"{p['read_volume_uL']:g} uL in every well",
                 "how": "side camera against a marked reference well, or weigh the plate"})
     out.append({"what": "Tips used", "predicted": f"{p['tip_columns']} columns of 200 uL filter tips ({p['tips']} tips)",
