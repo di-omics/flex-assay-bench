@@ -4,12 +4,13 @@ What it is: the only follow-up module that talks to a robot, through robot.py. u
 bytes and verifies them with a GET. dispatch checks locally, then with GETs only, journals start_sent (fsynced)
 before any POST and calls robot.py start once, never retried, its output teed to step-01/start_<dispatch_id>.txt.
 The dispatch then stays OPEN (upload, dispatch and pull refuse and send nothing) until reconcile, GET only, journals
-the run the operator matched at the robot, or none: never while the dispatch's own records name a run robot start
-made, or once the robot lists no run it listed before the dispatch. reconcile --adopt-run records a started run of
-the step's protocol that no dispatch made (Run again, Start in the App). pull saves that run's log (--from-file: a
-log robot watch or robot pull saved); status reads the journal only. A step is frozen at its first upload: only
-those protocol and plan bytes go to the robot. upload keeps robot.py's robot start line off the screen: a run goes
-through dispatch only.
+the run the operator matched at the robot, or none. It fails closed. A campaign gets one real dispatch, whatever
+became of it. A run of the step's protocol started outside dispatch is never recorded, and it ends the campaign. A
+dispatch whose run cannot be told apart stays OPEN for good, so nothing more runs in that campaign: two runs
+played, robot start named another run, the robot no longer lists the run, or the run list rolled over. pull saves
+the reconciled run's log; status reads the journal only. A step is frozen at its first upload: only those protocol
+and plan bytes go to the robot. upload keeps robot.py's robot start line off the screen: a run goes through dispatch
+only.
 What it is not: no play, pause or stop of its own (stopping stays at the touchscreen or robot stop), no retry of a
 robot write, no plan, no report. Only a started real run spends the decision. Tests use fakeflex on 127.0.0.1.
 """
@@ -27,7 +28,7 @@ import sys
 from . import robot
 from .followup_io import (FAKE_MARK, JOURNAL, REAL_TIP_MODES, Refusal, evidence_of, journal_append, journal_read,
                           journal_state, labeled, load_campaign, main_values, new_campaign, read_json, refused,
-                          run_params, sha256_file, step_dir, step_lock, unbuildable, write_replace)
+                          run_params, sha256_file, step_dir, step_lock, unbuildable)
 
 LOOK = 50               # runs listed per look (the robot keeps about 20)
 PREFIX_MIN = 8          # characters of a run id the operator types to confirm it
@@ -259,8 +260,9 @@ def _locked(sdir):
 
 
 def _gate(ctx: dict, mode: str, need_upload: bool) -> dict | None:
-    """The local refusals of upload and dispatch: open, spent, frozen bytes, (dispatch) not uploaded, real mode.
-    Returns the verified upload of these bytes."""
+    """The local refusals of upload and dispatch: open, spent, the one real dispatch used, a run started outside
+    dispatch that a journaled look saw, frozen bytes, (dispatch) not uploaded, real mode. Returns the verified upload
+    of these bytes."""
     st, d, o, res = ctx["state"], shlex.quote(str(ctx["root"])), ctx["state"]["open"], ctx["resolved"]
     if o:
         raise Refusal("dispatch_open", f"dispatch {o['dispatch_id']} is OPEN since {_local(o.get('at'))}: "
@@ -270,6 +272,12 @@ def _gate(ctx: dict, mode: str, need_upload: bool) -> dict | None:
     if st["spent"]:
         ran = ", ".join(dict.fromkeys(r["run_id"] for r in st["started"] if r.get("mode") == "real"))
         raise Refusal("decision_spent", f"a started real run spent this decision ({ran}); {_repeat(ctx)}. {_NS}")
+    real = _real_sent(ctx)
+    if real:
+        raise Refusal("real_used", f"{_used(ctx, real)}. {_NS}")
+    ran = _unrecorded(ctx, [], _pids(ctx))       # a journaled look saw it: the campaign ended there
+    if ran:
+        raise Refusal("protocol_already_ran", f"{_outside(ctx, ran)}. {_NS}")
     first = _first_upload(ctx) or {}
     for name, key, now in ((ctx["protocol"].name, "protocol_sha256", ctx["sha256"]),
                            ("plan.json", "plan_sha256", ctx["plan_sha256"])):
@@ -389,26 +397,45 @@ def _unrecorded(ctx: dict, runs: list, pids: set) -> list[str]:
     return [str(i) for i in dict.fromkeys(now + seen) if i not in ctx["state"]["known_runs"]]
 
 
-def _adopt_hint(ctx: dict, host: str = "<robot IP>", rid: str | None = None, mode: str | None = None) -> str:
-    return (f"python -m flexbench.followup_run reconcile --dir {shlex.quote(str(ctx['root']))} --host {host} "
-            f"--adopt-run {rid or f'<first {PREFIX_MIN}+ characters of the run id>'} --as "
-            f"{mode or '<real if cells and kit reagents were on the deck, practice if water stood in>'} --note "
-            "\"<what ran, in your own words>\"")
+def _outside(ctx: dict, ids: list[str]) -> str:
+    """A started run of the step's protocols that no dispatch made: nothing records it, so the campaign ends."""
+    return (f"run{'s' if len(ids) > 1 else ''} {', '.join(ids)} of this protocol started on the robot outside "
+            "followup_run dispatch (Run again, Start in the App, or robot start). Nothing records such a run, so this "
+            "campaign ends here: upload and dispatch refuse from now on. If cells and kit reagents were on its deck, "
+            "the decision ran there, unchecked, and a new campaign from these main records would repeat it: start one "
+            "only to redo it. If water stood in, or to redo it, " + new_campaign(ctx["root"], ctx["campaign"]))
+
+
+def _real_sent(ctx: dict) -> dict | None:
+    """The start_sent row of this campaign's one real dispatch, if it was sent."""
+    return next((r for r in ctx["rows"] if r.get("event") == "start_sent" and r.get("mode") == "real"), None)
+
+
+def _used(ctx: dict, sent: dict) -> str:
+    """Why nothing more runs once the one real dispatch closed with no started run."""
+    return (f"this campaign's one real dispatch, {sent.get('dispatch_id')}, was sent {_local(sent.get('at'))} and "
+            "made no started run. A campaign gets one real dispatch, whatever became of it, so nothing more runs "
+            "here. To run the decision, " + new_campaign(ctx["root"], ctx["campaign"])
+            + " (it gets its own protocol id on the robot)")
+
+
+def _stuck(ctx: dict, o: dict) -> str:
+    """The way on when open dispatch o can never close: it stays OPEN, so nothing more runs in this campaign."""
+    return ("it stays OPEN for good, so nothing more runs in this campaign, and pull and the report wait for it. "
+            + (f"The decision may have run: {_repeat(ctx)}" if o.get("mode") == "real" else
+               f"For the real run, {new_campaign(ctx['root'], ctx['campaign'])}"))
 
 
 def _history(ctx: dict, runs: list) -> tuple[str, str | None] | None:
     """Why the run list may have lost a run of the step's protocols since the step's first upload (RS4-1), and since
-    when; None when no run can have dropped unseen. Every journaled look (upload, dispatch, reconcile, adopt, pull)
-    and the current one must each share a run with the next (an empty list shares none), and every unrecorded run
-    of the step's protocols a look saw, unless it ended unstarted, must be listed now. A dispatch's journaled
-    --nothing-ran covers the looks before it. Clock-free, as _rolled_over."""
+    when; None when no run can have dropped unseen. Every journaled look (upload, dispatch, reconcile, pull) and the
+    current one must each share a run with the next (an empty list shares none), and every unrecorded run of the
+    step's protocols a look saw, unless it ended unstarted, must be listed now. Clock-free, as _rolled_over."""
     rows = ctx["rows"]
-    k = max((i for i, r in enumerate(rows) if r.get("event") == "start_sent" and r.get("nothing_ran") is True),
-            default=0)
     first = next((r for r in rows if r.get("event") == "upload_returned"), None)
-    if not k and first is not None and not isinstance(first.get("runs_listed"), list):
+    if first is not None and not isinstance(first.get("runs_listed"), list):
         return "this step's first upload journaled no look at the robot's run list", first.get("at")
-    seq = [(r.get("at"), x) for r in rows[k:] for x in [r.get("runs_listed", r.get("runs_before"))]
+    seq = [(r.get("at"), x) for r in rows for x in [r.get("runs_listed", r.get("runs_before"))]
            if isinstance(x, list)] + [(None, [r.get("id") for r in runs])]
     for i, ((at, a), (_, b)) in enumerate(zip(seq, seq[1:])):
         if not set(a) & set(b):
@@ -417,7 +444,7 @@ def _history(ctx: dict, runs: list) -> tuple[str, str | None] | None:
                     + ("now" if i == len(seq) - 2 else "at the next look") if a else
                     f"the robot listed no run at {then}"), at
     last, listed = {}, {r.get("id") for r in runs}
-    for r in rows[k:]:
+    for r in rows:
         last.update({x.get("id"): (r.get("at"), x) for x in r.get("step_runs") or [] if isinstance(x, dict)})
     lost = [(i, at, x) for i, (at, x) in last.items() if i not in listed and i not in ctx["state"]["known_runs"]
             and not (x.get("status") in robot.TERMINAL and not x.get("started_at"))]
@@ -427,7 +454,7 @@ def _history(ctx: dict, runs: list) -> tuple[str, str | None] | None:
     return None
 
 
-def _robot_checks(c, ctx: dict, pid: str, lpc_run: str, expected: dict | None, nothing_ran: bool = False) -> tuple:
+def _robot_checks(c, ctx: dict, pid: str, lpc_run: str, expected: dict | None) -> tuple:
     """Step 2 of spec 8.1, GET requests only: identity and purpose, the protocol, the run list, the LPC run."""
     ident, res = _checked_identity(c, ctx), ctx["resolved"]
     try:
@@ -447,19 +474,17 @@ def _robot_checks(c, ctx: dict, pid: str, lpc_run: str, expected: dict | None, n
                                     f"stop it at the touchscreen. {_GETS}")
     ran = _unrecorded(ctx, runs, _pids(ctx) | {pid})
     if ran:
-        raise Refusal("protocol_already_ran", f"run {', '.join(ran)} of this protocol has started on the robot and is "
-                                              "not reconciled in this journal: it was started outside followup_run "
-                                              "dispatch (Run again, Start in the App, or robot start). Record it "
-                                              f"first: {_adopt_hint(ctx)}. {_GETS}")
-    hist = _history(ctx, runs) if expected and not nothing_ran else None
+        raise Refusal("protocol_already_ran", f"{_outside(ctx, ran)}. {_GETS}")
+    hist = _history(ctx, runs) if expected else None
     if hist:
         raise Refusal("history_rolled_over", f"{hist[0]}, so a run of this protocol may have started and dropped off "
-                                             "the list, and a real dispatch could play the decision twice. If one did "
-                                             "start, record it by its id (the robot lists it, or a look of this step "
-                                             f"journaled it): {_adopt_hint(ctx)}; with no id the decision may have "
-                                             f"run, and {_repeat(ctx)}. If you know from the bench or your records "
-                                             f"that no run of this protocol started since {_local(hist[1])}, add "
-                                             f"--nothing-ran to this dispatch. {_GETS}")
+                                             "the list, and a real dispatch could play the decision twice. This "
+                                             "campaign cannot rule that out, so it makes no real run. If you know "
+                                             f"from the bench that no run of this protocol started since "
+                                             f"{_local(hist[1])}, {new_campaign(ctx['root'], ctx['campaign'])} (it "
+                                             "gets its own protocol id and run list); if one may have started with "
+                                             f"cells and kit reagents on the deck, the decision may have run: "
+                                             f"{_repeat(ctx)}. {_GETS}")
     try:
         lpc = c.get(f"/runs/{lpc_run}").get("data") or {}
     except robot.RobotError as e:
@@ -579,20 +604,32 @@ def _stop(host: str, run_id: str) -> str:
 
 
 def _blocked(ctx: dict, o: dict, made: list, rolled: str | None) -> str | None:
-    """Why --confirm-none cannot close the open dispatch (with no candidate), and what to do; None when it can."""
+    """Why --confirm-none cannot close open dispatch o, which has no candidate, and the way on; None when it can. A
+    run the dispatch's records name is not listed then, so --confirm-run cannot close it either."""
     p = _playing(ctx, o)
-    if p:
-        return (f"robot start reported run {p} PLAYING, so the decision ran there and --confirm-none cannot close this "
-                f"dispatch: confirm that run with --confirm-run <first {PREFIX_MIN}+ characters> (when the robot no "
-                "longer lists it, robot start's report closes the dispatch; pull then takes --from-file <its log>)")
-    if made:
-        return (f"{'; '.join(_source(ctx, o, r) for r in made)}, so --confirm-none cannot close this dispatch. If the "
-                f"robot lists that run, confirm it with --confirm-run <first {PREFIX_MIN}+ characters>; if it does "
-                "not, add --from-file <its log, as robot watch or robot pull saved it> to that --confirm-run. "
-                f"Else the dispatch stays open, because the decision may have run: {_repeat(ctx)}")
+    ids = list(dict.fromkeys([*made, *([p] if p else [])]))
+    if ids:
+        return (f"{'; '.join(_source(ctx, o, r) for r in ids)}, and the robot does not list it now, so neither "
+                f"--confirm-none nor --confirm-run can close this dispatch: {_stuck(ctx, o)}")
     if rolled:
         return (f"{rolled}: a run this dispatch made may have dropped off the list, so --confirm-none cannot be "
-                f"decided from here. The dispatch stays open, because the decision may have run: {_repeat(ctx)}")
+                f"decided from here: {_stuck(ctx, o)}")
+    return None
+
+
+def _clash(ctx: dict, o: dict, runs: list, cands: list) -> tuple[str, str] | None:
+    """(code, why) no run can close open dispatch o, failing closed; None when one can. Two or more runs of the
+    protocol played after it (started candidates, and the run robot start reported PLAYING), the one that played is
+    no longer listed, or robot start made another run (the run it printed; without one, the look right after it)."""
+    played, made = _all_played(ctx, o, cands), _named(ctx, o)
+    if len(played) > 1:
+        return "played_twice", (f"runs {', '.join(played)} of this protocol played after this dispatch: the "
+                                "decision may have played twice")
+    if played and played[0] not in {r.get("id") for r in runs}:
+        return "run_not_listed", f"robot start reported run {played[0]} PLAYING, and the robot does not list it now"
+    if played and made and played[0] not in made:
+        return "not_this_dispatch", (f"run {played[0]} started, but robot start made run {', '.join(made)}: run "
+                                     f"{played[0]} was started outside this dispatch")
     return None
 
 
@@ -636,10 +673,12 @@ def upload(root, host, port, timeout, mode, wait=600.0) -> int:
         d, vals, ran = shlex.quote(str(ctx["root"])), _main_values(ctx), _unrecorded(ctx, seen or [], pids)
         flags = (" --expect-mount <left or right> --expect-lift-mm <the main run's mm, 0 if it raised none>"
                  if mode == "real" and (ctx["campaign"].get("main") or {}).get("run_log") is None else "")
+        if ran:
+            _say(ctx, f"UPLOADED: protocol {pid} on {c.base} holds these bytes ({res['protocol_file']}).",
+                 f"ENDED: {_outside(ctx, ran)}.")
+            return 1
         _say(ctx, f"UPLOADED: protocol {pid} on {c.base} holds these bytes ({res['protocol_file']}; its name holds "
                   f"{res['tag']}).",
-             *([f"WARNING: run {', '.join(ran)} of this protocol started outside followup_run dispatch and is not "
-                f"recorded; record it before anything else: {_adopt_hint(ctx, host)}"] if ran else []),
              "Next, in the App: Labware Position Check on a run of this protocol (do not press Start there), its "
              "parameters as the main run had them: " + (vals or "Pipette mount, Skip pauses off, Raise heights "
                                                                  "(the main run log init --main-log copied, else that "
@@ -650,7 +689,8 @@ def upload(root, host, port, timeout, mode, wait=600.0) -> int:
              f"{mode} --offsets-from-run <LPC run id> --go --operator-ok {sha[:12]} --note \"<what you checked, in "
              f"your own words>\"{flags}",
              "Do not run robot start yourself: followup_run dispatch journals the start first; "
-             + ("a real dispatch checks mount, lift and Skip pauses." if mode == "real" else
+             + ("a real dispatch checks mount, lift and Skip pauses. A campaign gets one real dispatch, whatever "
+                "becomes of it." if mode == "real" else
                 "a practice dispatch does not check mount, lift or Skip pauses, a real one does."))
         return 0
     _say(ctx, f"upload NOT verified (robot upload rc {rc}): {err or why or 'see the robot output above'}")
@@ -667,9 +707,10 @@ def _dispatch_id(ctx: dict) -> str:
 
 
 def dispatch(root, host, port, timeout, mode, go, lpc_run, operator_ok, note, expect_mount=None,
-             expect_lift_mm=None, nothing_ran=False) -> int:
+             expect_lift_mm=None) -> int:
     """Spec 8.1. 0 robot start reported PLAYING (open until reconcile); 1 start failed or uncertain (open); 130
-    interrupted (open); 2 refused with nothing sent, or robot start refused (rc 2) and no new run seen (closed)."""
+    interrupted (open); 2 refused with nothing sent, or robot start refused (rc 2) and no new run seen (closed). A
+    real dispatch is the campaign's one: once its start_sent is journaled, no other dispatch goes."""
     if mode not in robot.MODES:
         raise Refusal("no_mode", f"dispatch moves the robot: it needs --mode practice or --mode real. {_NS}")
     if not go:
@@ -699,15 +740,14 @@ def dispatch(root, host, port, timeout, mode, go, lpc_run, operator_ok, note, ex
         ctx = context(root)
         up, sdir, res = _gate(ctx, mode, True), ctx["sdir"], ctx["resolved"]
         pid, c = up["protocol_id"], robot.Client(host, port, timeout)
-        ident, name, runs, params, offs = _guard(_robot_checks, c, ctx, pid, lpc_run, expected, nothing_ran)
+        ident, name, runs, params, offs = _guard(_robot_checks, c, ctx, pid, lpc_run, expected)
         before, known, did, pids = [r.get("id") for r in runs], ctx["state"]["known_runs"], _dispatch_id(ctx), \
             _pids(ctx) | {pid}
         journal_append(sdir, "start_sent", dispatch_id=did, mode=mode, tag=res["tag"], protocol_id=pid,
                        protocol_name=name, protocol_sha256=ctx["sha256"], plan_sha256=ctx["plan_sha256"],
                        offsets_from_run=lpc_run, lpc_parameters=params, lpc_offsets=offs, expected_parameters=expected,
                        expected_from=source, operator_ok=ctx["sha256"][:12], note=note.strip(), robot=ident,
-                       runs_before=before, step_runs=_step_runs(runs, pids), nothing_ran=bool(nothing_ran),
-                       evidence=ctx["evidence"])
+                       runs_before=before, step_runs=_step_runs(runs, pids), evidence=ctx["evidence"])
         skip = mode == "practice" and params.get("dry_run") is True
         low = _short(ctx, params.get("lift_mm")) if mode == "practice" else None
         _say(ctx, *([f"WARNING: LPC run {lpc_run} has Skip pauses on, and this practice run copies it: it will not "
@@ -715,7 +755,8 @@ def dispatch(root, host, port, timeout, mode, go, lpc_run, operator_ok, note, ex
              *([f"WARNING: at Raise heights {params.get('lift_mm')} mm the troughs as the sheet loads them run below "
                 f"the tips at their last draws ({low}): a real dispatch at that height refuses (troughs_short)."]
                if low else []),
-             f"dispatch {did}: start_sent is journaled; robot start runs once now and is never retried")
+             f"dispatch {did}: start_sent is journaled; robot start runs once now and is never retried"
+             + ("; this is the campaign's one real dispatch" if mode == "real" else ""))
         try:
             rc, lines, err = run_robot(["start", *_net(host, port, timeout), "--protocol-id", pid, "--mode", mode,
                                         "--offsets-from-run", lpc_run, "--go"], echo=sdir / f"start_{did}.txt")
@@ -732,7 +773,7 @@ def dispatch(root, host, port, timeout, mode, go, lpc_run, operator_ok, note, ex
                            started_at=None, by="robot start refused before any POST (rc 2); no new run seen",
                            **_looked(seen, pids))
             _say(ctx, f"dispatch {did} CLOSED: robot start refused before any POST and the robot shows no new run of "
-                      "this protocol; nothing ran.")
+                      f"this protocol: it made no run{_none_ran(ctx, {'mode': mode})}")
             return 2
     when = "the first pause is a good time" if rc == 0 and not skip else "now"
     _say(ctx, f"dispatch {did} stays OPEN (robot start rc {rc}{'; ' + err if err else ''}). Before anything else "
@@ -826,29 +867,23 @@ def _param_diff(o: dict, params: dict) -> list[str]:
     return [f"{k} {_v(params.get(k))} (dispatch checked {_v(v)})" for k, v in want.items() if params.get(k) != v]
 
 
-def _played(ctx: dict, o: dict, x: dict, cands: list) -> list[str]:
-    """Runs of the protocol other than x that played after dispatch o: started candidates, and the run robot start
-    reported PLAYING whether or not the robot still lists it (RS4-3)."""
-    played, p = [c["id"] for c in cands if c["started"] and c["id"] != x["id"]], _playing(ctx, o)
-    return played + ([p] if p and p != x["id"] and p not in played else [])
+def _named(ctx: dict, o: dict) -> list[str]:
+    """The runs dispatch o's records say robot start made: the ids it printed, else the runs the look right after it
+    listed (that look can also list a run someone else made meanwhile, so a printed id wins)."""
+    return _printed(ctx, o) or _made(ctx, o)
 
 
-def _idle(ctx: dict, o: dict, x: dict, cands: list, host: str) -> str:
-    """What to do with idle candidate x: Start it only when no other run played, robot start made it (its own records)
-    and did not keep it idle for missing offsets, and it has the parameters dispatch checked; else Cancel, and why."""
-    played, off = _played(ctx, o, x, cands), _param_diff(o, x["parameters"])
-    kept = any("NOT STARTED" in s and x["id"] in s for s in _said(ctx, o))
-    cancel = f"Cancel it at the touchscreen ({_stop(host, x['id'])} also cancels it)"
-    return (f"{cancel}: run {', '.join(played)} of this protocol already played, so Start would play the decision "
-            "again" if played else
-            f"{cancel}: robot start left it idle because the robot kept fewer labware offsets than the LPC run had, "
-            "so Start would run without them" if kept else
-            f"{cancel}: robot start did not make it, so Start would play a run no dispatch checked" if x["id"] not in
-            _made(ctx, o, fresh=True) else
-            f"{cancel}: its parameters differ from the ones dispatch checked ({', '.join(off)}), so Start would play "
-            "a run no dispatch checked" if off else
-            f"Start or Cancel it at the touchscreen ({_stop(host, x['id'])} also cancels it): robot start made it with "
-            "the parameters dispatch checked")
+def _all_played(ctx: dict, o: dict, cands: list) -> list[str]:
+    """Runs of the protocol that played after dispatch o: the started candidates, and the run robot start reported
+    PLAYING whether or not the robot still lists it (RS4-3)."""
+    p = _playing(ctx, o)
+    return list(dict.fromkeys([x["id"] for x in cands if x["started"]] + ([p] if p else [])))
+
+
+def _idle(host: str, rid: str) -> str:
+    """What to do with an idle run of the protocol (made, never started): cancel it, never start it there."""
+    return (f"Cancel it at the touchscreen ({_stop(host, rid)} also cancels it); never Start it there: a run starts "
+            "only through followup_run dispatch")
 
 
 def _prefix(flag: str, prefix: str) -> str:
@@ -863,19 +898,14 @@ def _runs(c, ctx: dict) -> list:
     return c.get("/runs", pageLength=LOOK).get("data") or []
 
 
-def reconcile(root, host, port, timeout, confirm_run=None, confirm_none=False, adopt_run=None, as_mode=None,
-              note=None, from_file=None) -> int:
-    """Spec 8.2, GET requests only (robot.Client(read_only=True)). 0 reconciled or adopted, or nothing open and no
-    started run of the step's protocol unrecorded; 1 candidates (or such runs) listed, waiting for the operator.
-    --confirm-none is refused with any candidate, when the dispatch's own records name a run robot start made, or when
-    the robot lists no run from before the dispatch. --adopt-run records a started run no dispatch made."""
+def reconcile(root, host, port, timeout, confirm_run=None, confirm_none=False) -> int:
+    """Spec 8.2, GET requests only. 0 reconciled, or nothing open and no started run of the step's protocol
+    unrecorded; 1 candidates (or such runs) listed, waiting for the operator, or a dispatch no run can close. Fail
+    closed: --confirm-run takes the one run that played after the dispatch, or, when none played, a run that never
+    started, and only one the robot lists now; --confirm-none only with no candidate, no run the dispatch's records
+    name, and a run list that reaches back to the dispatch. Otherwise the dispatch stays OPEN for good."""
     ctx = context(root, need_check=False)
     _say(ctx, *_warning(ctx))
-    if from_file is not None and confirm_run is None:
-        raise Refusal("from_file_alone", f"--from-file goes with --confirm-run (or with pull). {_NS}")
-    if adopt_run is not None:
-        return _adopt(root, host, port, timeout, _prefix("--adopt-run", adopt_run.strip()), as_mode, note)
-    log = read_json(pathlib.Path(from_file)) if from_file is not None else None     # before any request (RS4-9)
     if not ctx["state"]["open"]:
         if confirm_run is not None or confirm_none:
             raise Refusal("nothing_open", f"no dispatch is open, so there is nothing to confirm. {_NS}")
@@ -890,7 +920,7 @@ def reconcile(root, host, port, timeout, confirm_run=None, confirm_none=False, a
         made, rolled = _made(ctx, o), _rolled_over(o, runs)
         _show(ctx, o, runs, cands, made, rolled, host)
         if confirm_run is not None:
-            return _confirm_run(ctx, o, prefix, runs, cands, host, from_file, log)
+            return _confirm_run(ctx, o, prefix, runs, cands, host)
         if confirm_none:
             if cands:
                 raise Refusal("candidates_exist", f"{len(cands)} candidate run(s) of this protocol are on the robot "
@@ -898,23 +928,33 @@ def reconcile(root, host, port, timeout, confirm_run=None, confirm_none=False, a
                                                   f"with --confirm-run. {_GETS}")
             why = _blocked(ctx, o, made, rolled)
             if why:
-                raise Refusal("run_created" if made else "history_rolled_over", f"{why}. {_GETS}")
+                raise Refusal("run_created" if made or _playing(ctx, o) else "history_rolled_over", f"{why}. {_GETS}")
             journal_append(ctx["sdir"], "reconciled", dispatch_id=o["dispatch_id"], run_id=None, mode=o.get("mode"),
                            status=None, created_at=None, started_at=None, by="operator --confirm-none",
                            **_looked(runs, _pids(ctx) | {o.get("protocol_id")}))
-            _say(ctx, f"RECONCILED: dispatch {o['dispatch_id']} made no run; a new dispatch is allowed.")
+            _say(ctx, f"RECONCILED: dispatch {o['dispatch_id']} made no run{_none_ran(ctx, o)}")
             return 0
-    n, why, idle = len(cands), _blocked(ctx, o, made, rolled), [x for x in cands if x["status"] == IDLE]
-    k = n - len(idle)
+    clash, played = _clash(ctx, o, runs, cands), _all_played(ctx, o, cands)
+    why, idle = _blocked(ctx, o, made, rolled), [x["id"] for x in cands if x["status"] == IDLE]
+    gone = [x["id"] for x in cands if not x["started"] and x["status"] != IDLE]
+    n = len(cands)
     _say(ctx, f"{n} candidate{'' if n == 1 else 's'}. " + (
-        f"Match {'it' if k == 1 else 'each'} at the robot by protocol name and start time, then --confirm-run <first "
-        f"{PREFIX_MIN}+ characters>" + ("; see the idle run below first" if idle else "") if k else
-        "See the idle run below first, then reconcile again" if idle else f"{why[0].upper()}{why[1:]}." if why else
-        "If the robot shows no new run of this tag: --confirm-none"))
-    for x in idle:
-        _say(ctx, f"An idle run (made, never started), {x['id']}: {_idle(ctx, o, x, cands, host)}; then "
-                  "reconcile again.")
+        f"ENDED: {clash[1]}, so no run can close this dispatch: {_stuck(ctx, o)}" if clash else
+        f"Match run {played[0]} at the robot by protocol name and start time, then --confirm-run <first {PREFIX_MIN}+ "
+        "characters>" + ("; cancel the idle run below first" if idle else "") if played else
+        "Cancel the idle run below at the touchscreen, then reconcile again" if idle else
+        f"No run played: --confirm-run <first {PREFIX_MIN}+ characters of {gone[-1]}> records that it never started"
+        if gone else f"ENDED: {why}" if why else "If the robot shows no new run of this tag: --confirm-none"))
+    for rid in idle:
+        _say(ctx, f"An idle run (made, never started), {rid}: {_idle(host, rid)}; then reconcile again.")
     return 1
+
+
+def _none_ran(ctx: dict, o: dict) -> str:
+    """The end of the line that records a dispatch with no started run: what may come next."""
+    return ("; a new dispatch is allowed." if o.get("mode") != "real" else
+            f". It was this campaign's one real dispatch: to run the decision, "
+            f"{new_campaign(ctx['root'], ctx['campaign'])}.")
 
 
 def _real_ok(ctx: dict) -> bool:
@@ -934,214 +974,72 @@ def _nothing_open(ctx: dict, c, host: str) -> int:
     ran = _unrecorded(ctx, runs, pids) if pids else []
     hist = None if ran or not pids or not _real_ok(ctx) else _history(ctx, runs)
     if ran:
-        _say(ctx, f"nothing open, but run {', '.join(ran)} of this protocol started on the robot outside followup_run "
-                  "dispatch and is not recorded. Match it at the robot (protocol name, start time), then record it: "
-                  f"{_adopt_hint(ctx, host)}")
+        _say(ctx, f"nothing open, but ENDED: {_outside(ctx, ran)}.")
     elif hist:
         _say(ctx, f"nothing open, but {hist[0]}: a run of this protocol may have started and dropped off the list, so "
-                  "a real dispatch refuses (history_rolled_over) until that run is recorded by its id, or the dispatch "
-                  "says --nothing-ran: only if you know from the bench or your records that no run of this protocol "
-                  f"started since {_local(hist[1])}.")
+                  "a real dispatch refuses (history_rolled_over), with no override: this campaign makes no real run. "
+                  f"If you know from the bench that no run of this protocol started since {_local(hist[1])}, "
+                  f"{new_campaign(ctx['root'], ctx['campaign'])}.")
     else:
         _say(ctx, "nothing open: every dispatch of this step is reconciled" + (
             ", and the robot lists no other started run of this protocol." if pids else "."))
     return 1 if ran or hist else 0
 
 
-def _journaled_run(ctx: dict, prefix: str) -> dict:
-    """The run whose id starts with prefix as this step's journaled looks last saw it, for a run the robot no longer
-    lists (RS4-7): {} when no look saw one; prefix_ambiguous for more than one."""
-    last = {}
-    for r in ctx["rows"]:
-        last.update({x.get("id"): x for x in r.get("step_runs") or [] if isinstance(x, dict)
-                     and str(x.get("id") or "").startswith(prefix)})
-    if len(last) > 1:
-        raise Refusal("prefix_ambiguous", f"{prefix!r} matches {len(last)} runs this step's journal saw "
-                                          f"({', '.join(map(str, last))}): type more characters. {_GETS}")
-    x = next(iter(last.values()), None)
-    return {"id": x["id"], "protocolId": x.get("protocol_id"), "status": x.get("status"),
-            "startedAt": x.get("started_at"), "unlisted": True} if x else {}
-
-
-def _after_real_upload(ctx: dict, rid: str) -> bool:
-    """Run rid is not in the run list journaled at this step's newest real-mode upload: made after it (RS4-5)."""
-    mode, seen = None, None
-    for r in ctx["rows"]:
-        if r.get("event") == "upload_sent":
-            mode = r.get("mode")
-        elif r.get("event") == "upload_returned" and mode == "real":
-            seen = r.get("runs_listed") or []
-    return seen is not None and rid not in seen
-
-
-def _adopt(root, host, port, timeout, prefix: str, mode, note) -> int:
-    """reconcile --adopt-run: a started run of the step's protocol that no dispatch made becomes a reconciled row
-    (by the operator, with --as and --note); a started real one spends the decision. A run the robot no longer lists
-    is taken from this step's journaled looks (unlisted). A run adopted as practice may be adopted again as real (a
-    correction). GET requests only."""
-    if mode not in robot.MODES:
-        raise Refusal("no_mode", "--adopt-run needs --as real (cells and kit reagents were on the deck) or --as "
-                                 f"practice (water stood in). {_NS}")
-    if len((note or "").split()) < 3:
-        raise Refusal("note_missing", f"--adopt-run needs --note with 3 or more words of your own: what ran and how it "
-                                      f"started. {_NS}")
-    with _locked(step_dir(root, 1)):
-        ctx = context(root, need_check=False)
-        if ctx["state"]["open"]:
-            raise Refusal("dispatch_open", f"dispatch {ctx['state']['open']['dispatch_id']} is OPEN: close it first "
-                                           "with reconcile --confirm-run or --confirm-none; --adopt-run is for a run "
-                                           f"no dispatch made. {_NS}")
-        if mode == "real" and ctx["evidence"] == "fixture":
-            raise Refusal("fixture_real", f"a FIXTURE decision runs in practice mode only: adopt the run --as "
-                                          f"practice. {_NS}")
-        runs, pids = _guard(_runs, robot.Client(host, port, timeout), ctx), _pids(ctx)
-        hits = [r for r in runs if str(r.get("id") or "").startswith(prefix)]
-        if len(hits) > 1:
-            raise Refusal("prefix_ambiguous", f"{prefix!r} matches {len(hits)} runs on the robot "
-                                              f"({', '.join(str(r.get('id')) for r in hits)}): type more characters. "
-                                              f"{_GETS}")
-        r = hits[0] if hits else _journaled_run(ctx, prefix)
-        mine = [x for x in ctx["state"]["runs"] if x.get("run_id") == r.get("id")]
-        fix = mode == "real" and all(x.get("adopted") and x.get("mode") == "practice" for x in mine)
-        why = ("matches no run on the robot or in this step's journal" if not r else
-               f"is run {r['id']} of protocol {r.get('protocolId')}, not of this step's ({', '.join(sorted(pids))})"
-               if r.get("protocolId") not in pids else
-               f"is run {r['id']}, which this journal records already" if mine and not fix else
-               f"is run {r['id']}, which never started ({r.get('status')}): nothing ran, so nothing is recorded (an "
-               "idle run: Cancel it at the touchscreen)" if not r.get("startedAt") and (not r.get("unlisted") or
-                                                                                      r.get("status") in robot.TERMINAL)
-               else None)
-        if why:
-            raise Refusal("adopt_refused", f"--adopt-run {prefix!r} {why}. {_GETS}")
-        sha = next((u.get("protocol_sha256") for u in reversed(ctx["rows"]) if u.get("event") == "upload_returned"
-                    and u.get("verified") is True and u.get("protocol_id") == r["protocolId"]), None)
-        journal_append(ctx["sdir"], "reconciled", dispatch_id=f"adopt-{r['id']}", run_id=r["id"], mode=mode,
-                       status=r.get("status"), created_at=r.get("createdAt"), started_at=r.get("startedAt"),
-                       by=f"operator --adopt-run {prefix} --as {mode}", note=note.strip(), adopted=True,
-                       unlisted=bool(r.get("unlisted")), protocol_id=r["protocolId"], protocol_sha256=sha,
-                       plan_sha256=(_first_upload(ctx) or {}).get("plan_sha256"),
-                       seen=None if r.get("unlisted") else {
-                           "offsets": len(r.get("labwareOffsets") or []),
-                           "parameters": {p.get("variableName"): p.get("value") for p in r.get("runTimeParameters")
-                                          or []}}, **_looked(runs, pids))
-    spent, d = ctx["state"]["spent_by"], shlex.quote(str(ctx["root"]))
-    spends = ("" if mode != "real" else f"; it records a second real run of this decision, which run "
-                                        f"{spent['run_id']} spent already" if spent else
-              "; this started real run spends the decision")
-    late = mode == "practice" and _after_real_upload(ctx, r["id"])
-    _say(ctx, f"ADOPTED: run {r['id']} ({r.get('status') or 'no longer listed'}, started "
-              f"{_local(r.get('startedAt')) if r.get('startedAt') else 'by your note'}) is recorded as a {mode} run of "
-              f"this step, started outside followup_run dispatch{spends}.",
-         *([f"WARNING: run {r['id']} was made after this step's real upload, so cells and kit reagents may have been "
-            "on the deck. As practice the decision stays unspent and a real dispatch would play it again; if the real "
-            f"deck was on, adopt it again as real: {_adopt_hint(ctx, host, r['id'], 'real')}"] if late else []),
-         "The report's execution section fails its dispatch check for it: no operator OK, mount, lift or Skip pauses "
-         "check came before it started.",
-         f"The robot no longer lists it: python -m flexbench.followup_run pull --dir {d} --from-file <its log, as "
-         "robot watch or robot pull saved it>; with no log the report says it is not pulled." if r.get("unlisted")
-         else f"When it has ended: python -m flexbench.followup_run pull --dir {d} --host {host}")
-    return 0
-
-
-def _from_log(ctx: dict, o: dict, prefix: str, path, doc: dict) -> dict:
-    """--confirm-run with --from-file: the run a saved log (robot watch or robot pull; doc, read before any request)
-    shows, when the robot no longer lists it: its id one the dispatch's own records name, the dispatch's protocol, a
-    start."""
-    data = doc.get("data") if isinstance(doc.get("data"), dict) else {}
-    rid, made = str(data.get("id") or ""), _made(ctx, o)
-    why = (f"its run id {rid or '(none)'} does not start with {prefix!r}" if not rid.startswith(prefix) else
-           f"run {rid} is not one this dispatch's records name ({', '.join(made) or 'none'})" if rid not in made else
-           f"run {rid} is of protocol {data.get('protocolId')}, not {o.get('protocol_id')}"
-           if data.get("protocolId") != o.get("protocol_id") else
-           f"run {rid} shows no start (startedAt)" if not data.get("startedAt") else None)
-    if why:
-        raise Refusal("log_mismatch", f"{path} cannot confirm this dispatch's run: {why}. {_GETS}")
-    name = str((doc.get("protocol") or {}).get("name") or "")
-    return {**_seen(ctx, data, (doc.get("commands") or {}).get("data") or [], name, None, set(_printed(ctx, o))),
-            "current": False, "from_file": str(path)}
-
-
-def _journaled(ctx: dict, o: dict, rid: str) -> dict:
-    """Run rid as dispatch o's own records show it, for a run robot start reported PLAYING that the robot no longer
-    lists (RS4-3): started per robot start's report; nothing else seen."""
-    return {"id": rid, "status": None, "current": False, "created": None, "completed": None,
-            "started": ((_returned(ctx, o) or {}).get("at") or o.get("at")), "protocol_name": o.get("protocol_name"),
-            "tag_in_name": None, "last_step": None, "pipetting": "not seen", "deck": "not seen", "offsets": None,
-            "offset_keys": [], "parameters": {}, "printed_by_start": True, "from_journal": True}
-
-
-def _confirm_run(ctx: dict, o: dict, prefix: str, runs: list, cands: list, host, from_file=None, log=None) -> int:
+def _confirm_run(ctx: dict, o: dict, prefix: str, runs: list, cands: list, host) -> int:
+    """--confirm-run, failing closed: the one run that played after open dispatch o, or, when none played, a run that
+    never started; one the robot lists now, with no idle run of the protocol left that could still be started."""
+    clash = _clash(ctx, o, runs, cands)
+    if clash:
+        raise Refusal(clash[0], f"{clash[1]}, so no run can close this dispatch: {_stuck(ctx, o)}. {_GETS}")
     hits = [str(r.get("id")) for r in runs if str(r.get("id") or "").startswith(prefix)]
     if len(hits) > 1:
         raise Refusal("prefix_ambiguous", f"{prefix!r} matches {len(hits)} runs on the robot ({', '.join(hits)}): type "
                                           f"more characters. {_GETS}")
-    x, p = next((x for x in cands if hits and x["id"] == hits[0]), None), _playing(ctx, o)
-    if x is None and log is not None and not hits:
-        x = _from_log(ctx, o, prefix, from_file, log)
-    if x is None and not hits and p and p.startswith(prefix):
-        x = _journaled(ctx, o, p)
+    x = next((x for x in cands if hits and x["id"] == hits[0]), None)
     if x is None:
-        raise Refusal("prefix_unknown", f"{prefix!r} matches {'run ' + hits[0] if hits else 'no run on the robot'}, "
-                                        f"which is not a candidate of dispatch {o['dispatch_id']}"
-                                        + ("" if hits else "; a run the robot no longer lists: add --from-file <its "
-                                                           "saved log>") + f". {_GETS}")
-    played, printed = _played(ctx, o, x, cands), set(_printed(ctx, o)) | ({p} if p else set())
-    if not x["started"] and played:
-        raise Refusal("other_run_started", f"run {x['id']} never started, but run {', '.join(played)} of this protocol "
-                                           "started after this dispatch, so the decision played there: confirm that "
-                                           f"run, then Cancel run {x['id']} at the touchscreen if it is still idle. "
+        raise Refusal("prefix_unknown", f"{prefix!r} matches {'run ' + hits[0] if hits else 'no run the robot lists'}, "
+                                        f"which is not a candidate of dispatch {o['dispatch_id']}. {_GETS}")
+    played = _all_played(ctx, o, cands)
+    if played and played[0] != x["id"]:
+        raise Refusal("other_run_started", f"run {x['id']} never started, but run {played[0]} of this protocol started "
+                                           "after this dispatch, so the decision played there: confirm that run. "
                                            f"{_GETS}")
-    mine = [r for r in played if r in printed]
-    if x["started"] and x["id"] not in printed and mine:
-        gone = "" if mine[0] in {r.get("id") for r in runs} else (" (the robot no longer lists it: --confirm-run with "
-                                                                   "its id closes this dispatch from robot start's "
-                                                                   "report)")
-        raise Refusal("not_this_dispatch", f"robot start printed run {mine[0]}, which started; run {x['id']} is not "
-                                           f"the run this dispatch made: confirm {mine[0]}{gone}, then record run "
-                                           f"{x['id']} with --adopt-run once this dispatch is closed. {_GETS}")
-    if x["status"] == IDLE:
-        raise Refusal("run_idle", f"run {x['id']} is idle (made, never started): {_idle(ctx, o, x, cands, host)}; then "
-                                  f"reconcile again. {_GETS}")
-    sure = not x.get("from_journal")            # the robot or a saved log showed the run itself
-    want = o.get("lpc_offsets") if sure else None
+    idle = [c["id"] for c in cands if c["status"] == IDLE]
+    if idle:
+        raise Refusal("run_idle", f"run {idle[0]} is idle (made, never started), and it could still be started: "
+                                  f"{_idle(host, idle[0])}; then reconcile again. {_GETS}")
+    want = o.get("lpc_offsets")
     short = sorted(_offset_keys(want) - {tuple(k) for k in x["offset_keys"]}, key=str) if want is not None else []
-    made, off = x["id"] in _made(ctx, o) or not sure, _param_diff(o, x["parameters"]) if x["started"] and sure else []
+    made, off = x["id"] in _named(ctx, o), _param_diff(o, x["parameters"]) if x["started"] else []
     journal_append(ctx["sdir"], "reconciled", dispatch_id=o["dispatch_id"], run_id=x["id"], mode=o.get("mode"),
                    status=x["status"], created_at=x["created"], started_at=x["started"],
-                   by=f"operator --confirm-run {prefix}" + (f" --from-file {from_file}" if x.get("from_file") else
-                                                           " (from robot start's report)" if not sure else ""),
+                   by=f"operator --confirm-run {prefix}",
                    seen={**{k: x[k] for k in ("tag_in_name", "deck", "pipetting", "last_step", "parameters",
                                               "offsets")}, "offsets_missing": [list(k) for k in short],
-                         "made_by_robot_start": made, "parameters_differ": off, "from_journal": not sure},
+                         "made_by_robot_start": made, "parameters_differ": off},
                    **_looked(runs, _pids(ctx) | {o.get("protocol_id")}))
-    spends = "; this started real run spends the decision" if x["started"] and o.get("mode") == "real" else ""
-    d = shlex.quote(str(ctx["root"]))
     if not x["started"]:
         _say(ctx, f"RECONCILED: the follow-up's Flex run is {x['id']} ({x['status']}, {o.get('mode')}), never started: "
-                  "nothing ran; a new dispatch is allowed.")
+                  f"nothing ran{_none_ran(ctx, o)}")
         return 0
-    status = x["status"] or "robot start reported it PLAYING; the robot no longer lists it"
-    _say(ctx, f"RECONCILED: the follow-up's Flex run is {x['id']} ({status}, {o.get('mode')}){spends}")
+    spends = "; this started real run spends the decision" if o.get("mode") == "real" else ""
+    _say(ctx, f"RECONCILED: the follow-up's Flex run is {x['id']} ({x['status']}, {o.get('mode')}){spends}")
     if short:
         _say(ctx, f"WARNING: run {x['id']} has no labware offset for {', '.join(f'{u} in {s}' for u, s in short)} "
                   f"(LPC run {o.get('offsets_from_run')} had it): the report's execution section fails its offsets "
                   "check.")
     if not made:
-        _say(ctx, f"WARNING: robot start did not report run {x['id']}: it was set up outside dispatch "
-                  f"{o['dispatch_id']} and started there, so no operator OK, mount, lift or Skip pauses check came "
-                  "before it; the report's execution section fails its dispatch check.")
+        _say(ctx, f"WARNING: dispatch {o['dispatch_id']}'s records do not name run {x['id']} (robot start printed no "
+                  "run id, and no look right after it listed one), so nothing shows that its operator OK, mount, "
+                  "lift and Skip pauses checks came before this run started: the report's execution section fails its "
+                  "dispatch check.")
     if off:
         _say(ctx, f"WARNING: run {x['id']} has {', '.join(off)}: the report's execution section fails its parameters "
                   "check.")
-    if x.get("from_file"):
-        _say(ctx, f"Its log: python -m flexbench.followup_run pull --dir {d} --from-file {shlex.quote(str(from_file))}")
-    elif not sure:
-        _say(ctx, f"Its log: python -m flexbench.followup_run pull --dir {d} --from-file <its log, as robot watch or "
-                  "robot pull saved it>; with no log the report says it is not pulled.")
-    else:
-        _say(ctx, f"Follow it read-only: python -m flexbench robot watch --host {host} --run {x['id']} --out "
-                  f"{shlex.quote(str(ctx['sdir'] / 'runs'))}; when it has ended: python -m flexbench.followup_run "
-                  f"pull --dir {d} --host {host}")
+    _say(ctx, f"Follow it read-only: python -m flexbench robot watch --host {host} --run {x['id']} --out "
+              f"{shlex.quote(str(ctx['sdir'] / 'runs'))}; when it has ended: python -m flexbench.followup_run pull "
+              f"--dir {shlex.quote(str(ctx['root']))} --host {host}")
     return 0
 
 
@@ -1162,21 +1060,16 @@ def _pull_run(c, ctx: dict, run_id: str) -> tuple:
         if e.status != 404:
             raise
         raise Refusal("run_not_listed", f"the robot does not list run {run_id} now (its history was cleared, or the "
-                                        "run dropped off its list). If robot watch or robot pull saved its log: "
-                                        f"python -m flexbench.followup_run pull --dir {shlex.quote(str(ctx['root']))} "
-                                        f"--from-file <that file>. {_GETS}") from None
+                                        "run dropped off its list), so its log cannot be pulled: the report says the "
+                                        f"run is not pulled. {_GETS}") from None
 
 
-def pull(root, host, port, timeout, from_file=None) -> int:
+def pull(root, host, port, timeout) -> int:
     """robot.pull_run of the reconciled run into step-01/runs/. 0 saved, the run finished and its log complete;
-    1 saved, not finished or incomplete. --from-file: a log robot watch or robot pull saved, copied in; nothing sent."""
+    1 saved, not finished or incomplete, or a run of the protocol started outside dispatch was seen."""
     ctx = context(root, need_check=False)
     _say(ctx, *_warning(ctx))
     _reconciled_run(ctx)
-    if from_file is not None:
-        return _pull_file(root, pathlib.Path(from_file))
-    if not host:
-        raise Refusal("no_host", f"pull needs --host <robot IP>, or --from-file <a saved log>. {_NS}")
     with _locked(step_dir(root, 1)):
         ctx = context(root, need_check=False)
         run_id, c = _reconciled_run(ctx), robot.Client(host, port, timeout)
@@ -1193,38 +1086,8 @@ def pull(root, host, port, timeout, from_file=None) -> int:
     ran = _unrecorded(ctx, runs or [], pids)
     _say(ctx, f"PULLED run {run_id} ({st}, log {'complete' if complete else 'NOT complete'}) into {path}"
          + ("" if done else "; pull again once the run has ended"),
-         *([f"next       run {', '.join(ran)} of this protocol started outside followup_run dispatch and is not "
-            f"recorded: record it before anything else: {_adopt_hint(ctx, host)}"] if ran else
-           [f"next       {_next(ctx)}"] if done else []))
+         *([f"next       ENDED: {_outside(ctx, ran)}."] if ran else [f"next       {_next(ctx)}"] if done else []))
     return 0 if done and not ran else 1
-
-
-def _pull_file(root, src: pathlib.Path) -> int:
-    """pull --from-file: a complete log of the reconciled run, of its protocol, in an end state; nothing is sent."""
-    with _locked(step_dir(root, 1)):
-        ctx = context(root, need_check=False)
-        run_id = _reconciled_run(ctx)
-        row = ctx["state"]["run"]
-        sent = next((r for r in ctx["rows"] if r.get("event") == "start_sent"
-                     and r.get("dispatch_id") == row.get("dispatch_id")), row)    # an adopted run's row names its own
-        doc = read_json(src)
-        data, done = (doc.get("data") if isinstance(doc.get("data"), dict) else {}), doc.get("pulled") or {}
-        why = (f"is the log of run {data.get('id')}, not of the reconciled run {run_id}" if data.get("id") != run_id
-               else f"is of protocol {data.get('protocolId')}, not {sent.get('protocol_id')}"
-               if data.get("protocolId") != sent.get("protocol_id") else
-               f"shows the run {data.get('status')}, not ended" if data.get("status") not in robot.TERMINAL else
-               "is not complete (pulled.complete is not true)" if done.get("complete") is not True else None)
-        if why:
-            raise Refusal("log_mismatch", f"{src} {why}: only a complete log of the reconciled run, as robot watch or "
-                                          f"robot pull saved it, is used. {_NS}")
-        dst = ctx["sdir"] / "runs" / (re.sub(r"[^A-Za-z0-9._-]", "_", run_id) + ".json")
-        if src.resolve() != dst.resolve():
-            write_replace(dst, src.read_bytes())
-        journal_append(ctx["sdir"], "pulled", run_id=run_id, file=f"runs/{dst.name}", sha256=sha256_file(dst),
-                       status=data.get("status"), complete=True, source=str(src))
-    _say(ctx, f"PULLED run {run_id} ({data.get('status')}, log complete) from {src} into {dst}. {_NS}",
-         f"next       {_next(context(root, need_check=False))}")
-    return 0
 
 
 def _practice_end(ctx: dict, run: dict) -> str | None:
@@ -1268,11 +1131,10 @@ def _next(ctx: dict) -> str:
             "fix the cause, then run practice again (practice spends nothing; renew the tip columns it took)" if bad
             else "the practice run is done: renew the deck for the real run (deck.txt: Practice run, then the real "
                  f"run), then python -m flexbench.followup_run upload --dir {d} {host} --mode real, Labware Position "
-                 "Check, and dispatch --mode real (deck.txt run steps 2-4)")
-    if practice and run.get("adopted"):
-        then = (f"run {run['run_id']} was adopted as practice: if cells and kit reagents were on its deck, adopt it "
-                f"again as real ({_adopt_hint(ctx, '<robot IP>', run['run_id'], 'real')}), which spends the "
-                f"decision; if water stood in, {then}")
+                 "Check, and dispatch --mode real (deck.txt run steps 2-4), the campaign's one real dispatch")
+    ran = _unrecorded(ctx, [], _pids(ctx)) if not st["open"] else []
+    sent = _real_sent(ctx)
+    ended = (_outside(ctx, ran) if ran else _used(ctx, sent) if sent and not st["open"] and not st["spent"] else None)
     fail = _report_fail(ctx) if st["spent"] else None
     reads = (f"python -m flexbench.followup fixture --plan {d}/step-01/plan.json --out {d}/step-01 --seed <n> (FIXTURE "
              "reads)" if ctx["evidence"] == "fixture" else
@@ -1282,6 +1144,7 @@ def _next(ctx: dict) -> str:
     return (f"python -m flexbench.followup_run reconcile --dir {d} {host}" if st["open"] else
             f"python -m flexbench.followup_run pull --dir {d} {host} (once the run has ended)"
             if run and run in st["started"] and not pulled else
+            f"ENDED: {ended}" if ended else
             then if practice else
             reads if pulled and not intake and (run.get("mode") == "real" or ctx["evidence"] == "fixture") else
             f"step-01/report.json gives {fail} FAIL, and the decision is spent: {_repeat(ctx)}" if fail else
@@ -1308,18 +1171,13 @@ def status(root) -> int:
         began = "started" if (r or {}).get("started_at") else "never started"
         out.append((f"dispatch {did} OPEN since {_local(s.get('at'))}: {_outcome(ctx, s)} ({mode})" if r is None else
                     f"dispatch {did} ({mode}): no run, by {r.get('by')}" if not r.get("run_id") else
-                    f"dispatch {did} ({mode}): run {r['run_id']} ({r.get('status')}, {began}), by {r.get('by')}")
-                   + ("; --nothing-ran: the operator stated that no run of this protocol had started unseen"
-                      if s.get("nothing_ran") else ""))
+                    f"dispatch {did} ({mode}): run {r['run_id']} ({r.get('status')}, {began}), by {r.get('by')}"))
     out += [f"pulled     {p.get('run_id')} ({p.get('status')}, log {'complete' if p.get('complete') else 'incomplete'})"
             f": {p.get('file')}" for p in st["pulled"]]
-    out += [f"adopted    run {r['run_id']} ({r.get('mode')}, {r.get('status') or 'no longer listed'}), by {r.get('by')}"
-            for r in st["runs"] if r.get("adopted")]
-    real = list(dict.fromkeys(r["run_id"] for r in st["started"] if r.get("mode") == "real"))
-    out.append("decision   " + (f"SPENT by the started real run {st['spent_by']['run_id']}" + (
-        f"; played {len(real)} times ({', '.join(real)})" if len(real) > 1 else "") if st["spent"] else
-        "not spent (only a started real run spends it; a run of this protocol started outside dispatch counts once "
-        "reconcile --adopt-run records it)"))
+    sent = _real_sent(ctx)
+    out.append("decision   " + (f"SPENT by the started real run {st['spent_by']['run_id']}" if st["spent"] else
+                                "not spent (only a started real run spends it)")
+               + ("; the campaign's one real dispatch is " + (f"{sent['dispatch_id']}" if sent else "not sent yet")))
     if st["open"]:                  # no run id guessed: another run of the protocol may be the one moving
         out.append("upload, dispatch and pull refuse until it is reconciled, and send nothing. To stop the robot: the "
                    f"touchscreen, or {_stop('<robot IP>', '<current run id>')}, the current run id from python -m "
@@ -1352,23 +1210,11 @@ def main(argv=None) -> int:
     s.add_argument("--expect-mount", choices=("left", "right"), help="real mode without a main run log: the mount")
     s.add_argument("--expect-lift-mm", type=float,
                    help="real mode without a main run log: the main run's lift in mm (0 if it raised none)")
-    s.add_argument("--nothing-ran", action="store_true",
-                   help="real mode, run list rolled over: you know from the bench or your records that no run of this "
-                        "protocol started since the time the refusal names")
     s = sub.add_parser("reconcile", parents=[d, net], help="GET only: list the candidate runs; confirm one, or none")
     g = s.add_mutually_exclusive_group()
     g.add_argument("--confirm-run", metavar="PREFIX", help=f"the first {PREFIX_MIN}+ characters of the run id")
     g.add_argument("--confirm-none", action="store_true", help="robot start made no run")
-    g.add_argument("--adopt-run", metavar="PREFIX", help="record a started run of this protocol no dispatch made")
-    s.add_argument("--as", dest="as_mode", type=str.lower, choices=robot.MODES,
-                   help="with --adopt-run: real if cells and kit reagents were on the deck, practice if water stood in")
-    s.add_argument("--note", help="with --adopt-run: 3 or more words of your own: what ran")
-    s.add_argument("--from-file", metavar="LOG", help="with --confirm-run: the run's log robot watch or pull saved")
-    s = sub.add_parser("pull", parents=[d], help="save the reconciled run's log into step-01/runs/")
-    s.add_argument("--host", help="robot IP address, or IP:PORT")
-    s.add_argument("--port", type=int, default=robot.PORT, help=f"robot-server port (default {robot.PORT})")
-    s.add_argument("--timeout", type=float, default=10.0, help="seconds to wait for each HTTP answer (default 10)")
-    s.add_argument("--from-file", metavar="LOG", help="a log robot watch or robot pull saved; nothing is sent")
+    sub.add_parser("pull", parents=[d, net], help="save the reconciled run's log into step-01/runs/")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "status":
@@ -1378,10 +1224,10 @@ def main(argv=None) -> int:
             return upload(*net_args, a.mode, a.wait)
         if a.cmd == "dispatch":
             return dispatch(*net_args, a.mode, a.go, a.offsets_from_run, a.operator_ok, a.note, a.expect_mount,
-                            a.expect_lift_mm, a.nothing_ran)
+                            a.expect_lift_mm)
         if a.cmd == "reconcile":
-            return reconcile(*net_args, a.confirm_run, a.confirm_none, a.adopt_run, a.as_mode, a.note, a.from_file)
-        return pull(*net_args, a.from_file)
+            return reconcile(*net_args, a.confirm_run, a.confirm_none)
+        return pull(*net_args)
     except Refusal as e:
         return refused(e)
     except KeyboardInterrupt:

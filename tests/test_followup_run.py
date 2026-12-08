@@ -373,7 +373,7 @@ def test_restart_after_dispatch_then_reconcile(tmp_path, fake, capsys):
     assert rc == 2 and "REFUSED [dispatch_open]" in out and "its outcome was never recorded" in out
     assert len(fake.requests) == n
     rc, out = cli(capsys, "reconcile", root, fake)
-    assert rc == 1 and f"candidate {rid}" in out and "1 candidate. Match it at the robot" in out, out
+    assert rc == 1 and f"candidate {rid}" in out and f"1 candidate. Match run {rid} at the robot" in out, out
     assert "status     running (started, current run)" in out and "pipetting  0 of 2 commands done" in out
     assert "deck       3 of 3 labware as planned; 3 labware offsets" in out
     assert "last step  g001 cells: fresh cells into columns 2-4" in out
@@ -493,11 +493,16 @@ def test_confirm_none_refused_when_start_made_a_run(tmp_path, fake, capsys, monk
     n, posts = len(fake.requests), creates(fake)
     assert rid not in fake.runs and posts == (27 if history == "skew" else 2) and plays(fake) == ["play"]  # +1: ready
     rc, out = cli(capsys, "reconcile", root, fake, "--confirm-none")
-    assert rc == 2 and f"REFUSED [run_created]: robot start reported run {rid}, so --confirm-none cannot" in out, out
-    assert "If the robot lists that run, confirm it with --confirm-run" in out and "new campaign folder" in out
+    assert rc == 2 and (f"REFUSED [run_created]: robot start reported run {rid}, and the robot does not list it "
+                        "now, so neither --confirm-none nor --confirm-run can close this dispatch: it stays OPEN for "
+                        "good") in out, out
+    assert "The decision may have run: a new campaign from these main records" in out and "--from-file" not in out
     rc, out = cli(capsys, "reconcile", root, fake)
-    assert rc == 1 and f"0 candidates. Robot start reported run {rid}" in out and "WARNING: none of the runs" in out
+    assert rc == 1 and f"0 candidates. ENDED: robot start reported run {rid}, and the robot" in out, out
     assert f"robot start reported run {rid}; the robot does not list it now" in out
+    assert "WARNING: none of the runs" in out
+    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12])
+    assert rc == 2 and "REFUSED [prefix_unknown]" in out and state(root)["open"], out
     rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, fake.lpc_run(pid), "real", extra=REAL))
     assert rc == 2 and "REFUSED [dispatch_open]" in out and state(root)["open"]
     assert gets_only(fake, n) and creates(fake) == posts and plays(fake) == ["play"]
@@ -517,7 +522,7 @@ def test_confirm_none_needs_a_run_listed_before_the_dispatch(tmp_path, fake, cap
     rc, out = cli(capsys, "reconcile", root, fake, "--confirm-none")
     assert rc == 2 and "REFUSED [history_rolled_over]: none of the runs the robot listed before" in out, out
     rc, out = cli(capsys, "reconcile", root, fake)
-    assert rc == 1 and "WARNING: none of the runs" in out and "0 candidates. None of the runs" in out
+    assert rc == 1 and "WARNING: none of the runs" in out and "0 candidates. ENDED: none of the runs" in out
     assert "If the robot shows no new run of this tag" not in out
     rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, fake.lpc_run(pid), "real", extra=REAL))
     assert rc == 2 and "REFUSED [dispatch_open]" in out and state(root)["open"]
@@ -795,9 +800,11 @@ def test_upload_hides_robot_start(tmp_path, fake, capsys):
     assert sent["plan_sha256"] == fio.sha256_file(root / "step-01" / "plan.json") and back["runs_listed"] == []
 
 
-def test_run_again_is_recorded_by_adopt_run(tmp_path, fake, capsys):
-    """Round 3 RS3-2: a run of the protocol started outside dispatch (Run again at the touchscreen) blocks the next
-    dispatch, and the refusal, plain reconcile and the run's adoption say how to record it; then dispatch goes on."""
+def test_run_again_ends_the_campaign(tmp_path, fake, capsys):
+    """Round 3 RS3-2, failing closed (round 5): a run of the protocol started outside dispatch (Run again at the
+    touchscreen) ends the campaign. The next dispatch refuses it (GET only), plain reconcile says ENDED, nothing can
+    record it (no --adopt-run), and once a journaled look saw it (pull's), upload and dispatch refuse with nothing
+    sent and status says ENDED."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
     assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
     rid = started(root)
@@ -808,54 +815,43 @@ def test_run_again_is_recorded_by_adopt_run(tmp_path, fake, capsys):
     fake.finish(again)
     lpc, n = fake.lpc_run(pid), len(fake.requests)
     rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc))
-    hint = (f"python -m flexbench.followup_run reconcile --dir {shlex.quote(str(root))} --host <robot IP> --adopt-run "
-            "<first 8+ characters of the run id> --as <real if cells and kit reagents were on the deck, practice if "
-            "water stood in> --note \"<what ran, in your own words>\"")             # round 4 RS4-5: what --as means
-    assert rc == 2 and f"REFUSED [protocol_already_ran]: run {again} of this protocol has started" in out, out
-    assert f"Record it first: {hint}. Only GET requests" in out and gets_only(fake, n)
+    assert rc == 2 and f"REFUSED [protocol_already_ran]: run {again} of this protocol started on the robot outside " \
+                       "followup_run dispatch" in out, out
+    assert "so this campaign ends here: upload and dispatch refuse from now on" in out and gets_only(fake, n)
+    assert "If water stood in, or to redo it, start a new campaign folder: python -m flexbench.followup init" in out
     rc, out = cli(capsys, "reconcile", root, fake)
-    assert rc == 1 and f"nothing open, but run {again} of this protocol started on the robot outside followup_run " \
-                       "dispatch and is not recorded" in out and hint.replace("<robot IP>", fake.host) in out, out
-    for extra, code in ((("--as", "practice"), "note_missing"), (("--note", "Run again at the touchscreen"), "no_mode"),
-                        (("--as", "practice", "--note", "Run again pressed"), "prefix_short")):
-        prefix = again[:7] if code == "prefix_short" else again[:12]
-        rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", prefix, *extra)
-        assert rc == 2 and f"REFUSED [{code}]" in out, out
-    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", rid[:12], "--as", "practice", "--note",
-                  "it ran twice")
-    assert rc == 2 and f"REFUSED [adopt_refused]: --adopt-run '{rid[:12]}' is run {rid}, which this journal" in out
-    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", again[:12], "--as", "practice", "--note",
-                  "Run again at the touchscreen")
-    row = rows(root)[-1]
-    assert rc == 0 and f"ADOPTED: run {again} (succeeded, started " in out and "dispatch check" in out, out
-    assert (row["event"], row["run_id"], row["adopted"], row["mode"], row["dispatch_id"]) == (
-        "reconciled", again, True, "practice", f"adopt-{again}") and not state(root)["spent"]
-    rc, out = cli(capsys, "reconcile", root, fake)
-    assert rc == 0 and "nothing open: every dispatch of this step is reconciled, and the robot lists no other" in out
-    assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0 and plays(fake) == ["play", "play"]
+    assert rc == 1 and f"nothing open, but ENDED: run {again} of this protocol started" in out, out
+    with pytest.raises(SystemExit):         # no way to record it
+        fr.main(["reconcile", "--dir", str(root), "--host", fake.host, "--adopt-run", again[:12]])
+    capsys.readouterr()
+    rc, out = cli(capsys, "pull", root, fake)
+    assert rc == 1 and f"next       ENDED: run {again} of this protocol started" in out, out
+    n = len(fake.requests)
+    for cmd, extra in (("upload", ("--mode", "practice")), ("dispatch", dargs(root, lpc))):
+        rc, out = cli(capsys, cmd, root, fake, *extra)
+        assert rc == 2 and f"REFUSED [protocol_already_ran]: run {again} " in out and "Nothing was sent" in out, out
+    assert len(fake.requests) == n and plays(fake) == ["play"]
+    assert f"next       ENDED: run {again} of this protocol" in cli(capsys, "status", root)[1]
 
 
-def test_adopted_real_run_spends_the_decision(tmp_path, fake, capsys):
-    """Round 3 RS3-2: Start pressed in the App on the LPC run of a real upload plays the decision with no dispatch;
-    adopted --as real, it spends the decision, so a real dispatch is refused."""
+def test_start_in_the_app_ends_a_real_campaign(tmp_path, fake, capsys):
+    """Round 3 RS3-2, failing closed (round 5): Start pressed in the App on the LPC run of a real upload plays the
+    decision with no dispatch. Nothing records it, so the real dispatch refuses it and the decision is not spent."""
     root, pid, lpc = ready(capsys, tmp_path, fake, mode="real", evidence="measured")
     fake.touchscreen(lpc, "start")
     fake.finish(lpc)
-    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", lpc[:12], "--as", "real", "--note",
-                  "Start pressed in the App")
-    assert rc == 0 and "this started real run spends the decision" in out, out
-    st = state(root)
-    assert st["spent"] and st["spent_by"]["run_id"] == lpc and st["run"]["run_id"] == lpc
-    rc, out = cli(capsys, "status", root)
-    assert f"decision   SPENT by the started real run {lpc}" in out and f"adopted    run {lpc} (real, succeeded)" in out
-    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, fake.lpc_run(pid), "real", extra=REAL))
-    assert rc == 2 and "REFUSED [decision_spent]" in out
+    lpc2 = fake.lpc_run(pid)
+    n = len(fake.requests)
+    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc2, "real", extra=REAL))
+    assert rc == 2 and f"REFUSED [protocol_already_ran]: run {lpc} of this protocol started" in out, out
+    assert "If cells and kit reagents were on its deck, the decision ran there, unchecked" in out
+    assert gets_only(fake, n) and plays(fake) == [] and not state(root)["spent"]
 
 
 def test_real_dispatch_refuses_a_rolled_over_run_list(tmp_path, fake, capsys):
-    """Round 3 RS3-2: a real dispatch whose look at the run list shares no run with the step's last journaled look is
-    refused (a run of this protocol started since may have dropped off the list), until --nothing-ran says the operator
-    checked at the robot; the flag is journaled."""
+    """Round 3 RS3-2, failing closed (round 5): a real dispatch whose look at the run list shares no run with the
+    step's last journaled look is refused (a run of this protocol started since may have dropped off the list), with
+    no override: the refusal names a new campaign, and dispatch has no --nothing-ran."""
     root = make_step(tmp_path, evidence="measured")
     other_runs(fake, tmp_path, 3)
     assert cli(capsys, "upload", root, fake, "--mode", "real", "--wait", 5)[0] == 0
@@ -868,18 +864,20 @@ def test_real_dispatch_refuses_a_rolled_over_run_list(tmp_path, fake, capsys):
     rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=REAL))
     assert rc == 2 and "REFUSED [history_rolled_over]: none of the 3 runs the robot listed at this step's look at " \
                        in out and " is listed now, so a run of this protocol may have started" in out, out
-    assert "--adopt-run" in out and "if you know from the bench or your records" in out.lower() and \
-           "add --nothing-ran to this dispatch" in out
-    assert gets_only(fake, n) and plays(fake) == []
-    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=[*REAL, "--nothing-ran"]))
-    assert rc == 0 and plays(fake) == ["play"], out
-    assert next(r for r in rows(root) if r["event"] == "start_sent")["nothing_ran"] is True
+    assert "This campaign cannot rule that out, so it makes no real run" in out and "new campaign folder" in out
+    assert "--adopt-run" not in out and "--nothing-ran" not in out and gets_only(fake, n) and plays(fake) == []
+    with pytest.raises(SystemExit):         # no override
+        fr.main(["dispatch", "--dir", str(root), "--host", fake.host,
+                 *dargs(root, lpc, "real", extra=[*REAL, "--nothing-ran"])])
+    capsys.readouterr()
+    assert plays(fake) == [] and [r["event"] for r in rows(root)] == ["upload_sent", "upload_returned"]
     assert len(next(r for r in rows(root) if r["event"] == "upload_returned")["runs_listed"]) == 3
 
 
-def test_confirm_refuses_a_never_started_run_when_another_played(tmp_path, fake, capsys, monkeypatch):
-    """Round 3 RS3-3: robot start made run P and never played it; a new run X of the protocol played. Confirming P
-    would record that nothing ran while the decision ran in X: refused, and X confirms."""
+def test_a_run_started_in_the_app_after_a_failed_start_keeps_the_dispatch_open(tmp_path, fake, capsys, monkeypatch):
+    """Round 3 RS3-3, failing closed (round 5): robot start made run P and never played it; a new run X of the
+    protocol, set up in the App, played. X was started outside this dispatch: no run can close it, so it stays OPEN
+    for good (GET only), and reconcile says ENDED."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
     made = {}
 
@@ -892,35 +890,36 @@ def test_confirm_refuses_a_never_started_run_when_another_played(tmp_path, fake,
     p, x = made["p"], fake.lpc_run(pid)        # a new run in the App: P ends stopped, never started; X is played
     fake.touchscreen(x, "start")
     n = len(fake.requests)
-    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", p[:12])
-    assert rc == 2 and f"REFUSED [other_run_started]: run {p} never started, but run {x} of this protocol started " \
-                       "after this dispatch" in out and gets_only(fake, n), out
-    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", x[:12])
-    assert rc == 0 and f"RECONCILED: the follow-up's Flex run is {x} (running, practice)" in out
+    for rid in (p, x):
+        rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12])
+        assert rc == 2 and (f"REFUSED [not_this_dispatch]: run {x} started, but robot start made run {p}: run {x} was "
+                            "started outside this dispatch, so no run can close this dispatch: it stays OPEN for "
+                            "good") in out, out
+    rc, out = cli(capsys, "reconcile", root, fake)
+    assert rc == 1 and f"2 candidates. ENDED: run {x} started, but robot start made run {p}" in out, out
+    assert "For the real run, start a new campaign folder" in out and gets_only(fake, n) and state(root)["open"]
 
 
-def test_confirm_refuses_another_started_run_when_the_printed_one_played(tmp_path, fake, capsys):
-    """Round 3 RS3-3: robot start printed run P, which played and ended; Run again then played X. X is not this
-    dispatch's run: refused; P confirms, and X is then recorded with --adopt-run."""
+def test_two_runs_that_played_keep_the_dispatch_open(tmp_path, fake, capsys):
+    """Round 3 RS3-3, failing closed (round 5): robot start printed run P, which played and ended; Run again then
+    played X. The decision may have played twice: neither run closes the dispatch (played_twice)."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
     assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
     p = started(root)
     fake.finish(p)
     x = fake.lpc_run(pid)
     fake.touchscreen(x, "start")
-    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", x[:12])
-    assert rc == 2 and f"REFUSED [not_this_dispatch]: robot start printed run {p}, which started; run {x} is not " \
-                       "the run this dispatch made" in out, out
-    assert cli(capsys, "reconcile", root, fake, "--confirm-run", p[:12])[0] == 0 and state(root)["run"]["run_id"] == p
-    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", x[:12], "--as", "practice", "--note",
-                  "Run again at the touchscreen")
-    assert rc == 0 and f"ADOPTED: run {x} (running" in out, out
+    for rid in (x, p):
+        rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12])
+        assert rc == 2 and (f"REFUSED [played_twice]: runs {p}, {x} of this protocol played after this dispatch: "
+                            "the decision may have played twice, so no run can close this dispatch") in out, out
+    assert state(root)["open"] and not state(root)["runs"]
 
 
 @pytest.mark.parametrize("case", ["another_played", "not_started"])
 def test_idle_run_advice(tmp_path, fake, capsys, monkeypatch, case):
-    """Round 3 RS3-4: an idle candidate is to be Started only when no other run of the protocol played and robot
-    start did not keep it idle for missing offsets; else reconcile, and --confirm-run's run_idle, say Cancel and why."""
+    """Round 3 RS3-4, failing closed (round 5): an idle candidate is always cancelled at the touchscreen, never
+    started there; with another run played first, the dispatch cannot close at all."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
     made = {}
 
@@ -937,17 +936,15 @@ def test_idle_run_advice(tmp_path, fake, capsys, monkeypatch, case):
     monkeypatch.setattr(fr, "run_robot", start)
     assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 1
     p = made["p"]
-    why = (f"run {made['x']} of this protocol already played, so Start would play the decision again"
-           if case == "another_played" else "robot start left it idle because the robot kept fewer labware offsets "
-                                            "than the LPC run had, so Start would run without them")
-    advice = f"Cancel it at the touchscreen (python -m flexbench robot stop --host {fake.host} --run {p} --go also " \
-             f"cancels it): {why}"
+    advice = (f"Cancel it at the touchscreen (python -m flexbench robot stop --host {fake.host} --run {p} --go also "
+              "cancels it); never Start it there: a run starts only through followup_run dispatch")
     rc, out = cli(capsys, "reconcile", root, fake)
     assert rc == 1 and f"An idle run (made, never started), {p}: {advice}; then reconcile again." in out, out
     assert "Start or Cancel" not in out
-    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", p[:12])      # another played: confirm that one
-    assert rc == 2 and (f"REFUSED [other_run_started]: run {p} never started, but run {made['x']} " if made.get("x")
-                        else f"REFUSED [run_idle]: run {p} is idle (made, never started): {advice}; then") in out, out
+    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", p[:12])
+    assert rc == 2 and (f"REFUSED [not_this_dispatch]: run {made['x']} started, but robot start made run {p}" if
+                        made.get("x") else f"REFUSED [run_idle]: run {p} is idle (made, never started), and it could "
+                                           f"still be started: {advice}; then") in out, out
 
 
 def test_confirm_warns_when_the_run_lacks_an_offset(tmp_path, fake, capsys, monkeypatch):
@@ -1016,36 +1013,85 @@ def test_open_dispatch_reconciles_without_plan_json(tmp_path, fake, capsys):
         lpc = fake.lpc_run(pid)
 
 
-def test_pull_and_confirm_from_a_saved_log(tmp_path, fake, capsys):
-    """Round 3 OP-3: once the robot no longer lists the run, --confirm-run and pull say to use its saved log, and
-    --from-file takes only a complete log of that run (GET only, then nothing sent)."""
+def test_a_run_the_robot_no_longer_lists_keeps_the_dispatch_open(tmp_path, fake, capsys):
+    """Round 3 OP-3, failing closed (round 5): once the robot no longer lists the run robot start reported PLAYING,
+    no record closes the dispatch (no --from-file, no confirm from robot start's report alone): reconcile says ENDED,
+    --confirm-run is refused (GET only), and pull waits. The campaign ends there."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
     assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
     rid = started(root)
     fake.finish(rid)
-    saved = robot.pull_run(robot.Client(fake.host), rid, tmp_path / "saved")[0]     # as robot watch --out saves it
     clear_history(fake)
     n = len(fake.requests)
-    for path, code in ((tmp_path / "nothing.json", "missing"), (tmp_path / "saved", "missing")):  # RS4-9: a folder
-        rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12], "--from-file", path)
-        assert rc == 2 and f"REFUSED [{code}]" in out and "Nothing was sent" in out and len(fake.requests) == n, out
-    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12], "--from-file", saved)
-    assert rc == 0 and f"RECONCILED: the follow-up's Flex run is {rid} (succeeded, practice)" in out, out
-    assert f"pull --dir {shlex.quote(str(root))} --from-file {shlex.quote(str(saved))}" in out and gets_only(fake, n)
+    rc, out = cli(capsys, "reconcile", root, fake)
+    assert rc == 1 and (f"0 candidates. ENDED: robot start reported run {rid} PLAYING, and the robot does not list it "
+                        "now, so no run can close this dispatch: it stays OPEN for good") in out, out
+    assert "For the real run, start a new campaign folder" in out
+    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12])
+    assert rc == 2 and f"REFUSED [run_not_listed]: robot start reported run {rid} PLAYING" in out, out
+    for cmd in (["reconcile", "--confirm-run", rid[:12]], ["pull"]):
+        with pytest.raises(SystemExit):     # no saved-log path
+            fr.main([cmd[0], "--dir", str(root), "--host", fake.host, *cmd[1:], "--from-file", str(tmp_path / "x")])
+    capsys.readouterr()
     rc, out = cli(capsys, "pull", root, fake)
-    assert rc == 2 and "REFUSED [run_not_listed]" in out and "--from-file <that file>" in out, out
-    other, n = tmp_path / "other.json", len(fake.requests)
-    edit_doc = fio.read_json(saved)
-    edit_doc["data"]["id"] = "run-other"
-    fio.write_replace(other, edit_doc)
-    for path, rc_want, said in ((other, 2, "REFUSED [log_mismatch]"),
-                                (saved, 0, f"PULLED run {rid} (succeeded, log complete) from {saved}")):
-        rc = fr.main(["pull", "--dir", str(root), "--from-file", str(path)])
-        out = capsys.readouterr().out
-        assert rc == rc_want and said in out, out
-    last = rows(root)[-1]
-    assert (last["event"], last["source"], last["complete"]) == ("pulled", str(saved), True) and len(fake.requests) == n
-    assert (root / "step-01" / last["file"]).read_bytes() == saved.read_bytes()
+    assert rc == 2 and "REFUSED [not_reconciled]" in out and gets_only(fake, n) and state(root)["open"]
+
+
+def test_pull_refuses_a_run_the_robot_no_longer_lists(tmp_path, fake, capsys):
+    """Round 5: pull needs the robot to list the reconciled run; once it does not, its log cannot be pulled (GET only,
+    nothing journaled), and the report says the run is not pulled."""
+    root, pid, lpc = ready(capsys, tmp_path, fake)
+    assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
+    rid = started(root)
+    assert cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12])[0] == 0
+    fake.finish(rid)
+    clear_history(fake)
+    n = len(fake.requests)
+    rc, out = cli(capsys, "pull", root, fake)
+    assert rc == 2 and f"REFUSED [run_not_listed]: the robot does not list run {rid} now" in out, out
+    assert "the report says the run is not pulled" in out and "--from-file" not in out
+    assert gets_only(fake, n) and rows(root)[-1]["event"] == "reconciled"
+
+
+@pytest.mark.parametrize("case", ["confirm_none", "rc2", "never_started"])
+def test_one_real_dispatch_per_campaign(tmp_path, fake, capsys, monkeypatch, case):
+    """Round 5: a campaign gets one real dispatch, whatever became of it. robot start made no run (closed with
+    --confirm-none), refused before any POST (closed by itself), or made a run that was cancelled, never started:
+    upload and dispatch, practice or real, then refuse real_used with nothing sent, and status names a new campaign."""
+    root, pid, lpc = ready(capsys, tmp_path, fake, "real", evidence="measured")
+    new = "It was this campaign's one real dispatch: to run the decision, start a new campaign folder"
+    if case == "confirm_none":
+        open_without_a_run(capsys, root, fake, lpc, monkeypatch, "real", REAL)
+        rc, out = cli(capsys, "reconcile", root, fake, "--confirm-none")
+        assert rc == 0 and f"made no run. {new}" in out, out
+    elif case == "rc2":
+        monkeypatch.setattr(fr, "run_robot", lambda argv, echo=None: (2, ["REFUSED: refused by the test"], None))
+        rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=REAL))
+        assert rc == 2 and "CLOSED" in out and new in out, out
+    else:
+        made = {}
+
+        def idle_start(argv, echo=None):
+            made["p"] = fake.lpc_run(pid)
+            return 1, [f"created run   {made['p']}", "START FAILED: refused by the test"], None
+
+        with monkeypatch.context() as m:
+            m.setattr(fr, "run_robot", idle_start)
+            assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=REAL))[0] == 1
+        fake.touchscreen(made["p"], "cancel")
+        rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", made["p"][:12])
+        assert rc == 0 and f"never started: nothing ran. {new}" in out, out
+    assert not state(root)["open"] and not state(root)["spent"]
+    n, lpc2 = len(fake.requests), fake.lpc_run(pid)
+    for cmd, extra in (("upload", ("--mode", "real")), ("upload", ("--mode", "practice")),
+                       ("dispatch", dargs(root, lpc2, "real", extra=REAL)), ("dispatch", dargs(root, lpc2))):
+        rc, out = cli(capsys, cmd, root, fake, *extra)
+        assert rc == 2 and "REFUSED [real_used]: this campaign's one real dispatch, d-" in out, out
+        assert "made no started run. A campaign gets one real dispatch, whatever became of it" in out
+    assert len(fake.requests) == n and plays(fake) == []
+    rc, out = cli(capsys, "status", root)
+    assert "next       ENDED: this campaign's one real dispatch" in out and "start a new campaign folder" in out, out
+    assert "the campaign's one real dispatch is d-" in out
 
 
 def sheet_campaign(tmp) -> tuple[pathlib.Path, str]:
@@ -1197,12 +1243,12 @@ def test_real_dispatch_checks_every_look_since_the_first_upload(tmp_path, fake, 
     """Round 4 RS4-1, OP4-3: a run started outside dispatch drops off the robot's 20-run list. N: the sheet's upload
     again journals a fresh list; C: the upload saw an empty list; D: a practice dispatch's looks come between. Each
     breaks the chain of looks since the first upload: history_rolled_over. V: a later look journaled the run started
-    and it dropped off while the lists still chain: protocol_already_ran, and adopted by its journaled id --as real it
-    spends the decision."""
+    and it dropped off while the lists still chain: protocol_already_ran from the journal alone, and nothing can
+    record it (round 5)."""
     root, pid, x = outside_real_run(capsys, tmp_path, fake, 0 if case == "C" else 3)
     other_runs(fake, tmp_path, 16 if case == "V" else 25)
-    if case in ("N", "V"):                  # sheet step 1 again: the same bytes
-        assert cli(capsys, "upload", root, fake, "--mode", "real", "--wait", 5)[0] == 0
+    if case in ("N", "V"):                  # sheet step 1 again: the same bytes; V's upload sees the run
+        assert cli(capsys, "upload", root, fake, "--mode", "real", "--wait", 5)[0] == (1 if case == "V" else 0)
     if case == "D":
         assert cli(capsys, "dispatch", root, fake, *dargs(root, fake.lpc_run(pid)))[0] == 0
         rid = started(root)
@@ -1216,59 +1262,53 @@ def test_real_dispatch_checks_every_look_since_the_first_upload(tmp_path, fake, 
     rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=REAL))
     code = "protocol_already_ran" if case == "V" else "history_rolled_over"
     assert rc == 2 and f"REFUSED [{code}]" in out and gets_only(fake, n) and plays(fake) == played, out
-    assert "--adopt-run" in out and ("--nothing-ran" in out) == (case != "V")
+    assert "--adopt-run" not in out and "--nothing-ran" not in out
     if case == "C":
         assert "REFUSED [history_rolled_over]: the robot listed no run at this step's look at " in out
     if case != "V":
         return
-    assert f"run {x} of this protocol has started on the robot and is not reconciled" in out
-    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", x[:12], "--as", "real", "--note",
-                  "Start pressed in the App")
-    assert rc == 0 and f"ADOPTED: run {x} " in out and "The robot no longer lists it" in out, out
-    assert state(root)["spent"] and rows(root)[-1]["unlisted"] is True
-    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=REAL))
-    assert rc == 2 and "REFUSED [decision_spent]" in out
+    assert f"run {x} of this protocol started on the robot outside followup_run dispatch" in out
+    assert "Nothing was sent to the robot." in out and len(fake.requests) == n    # refused from the journal alone
 
 
 def test_reconcile_warns_where_a_real_dispatch_would_refuse(tmp_path, fake, capsys):
-    """Round 4 RS4-7, OP4-3: plain reconcile with nothing open gives no all-clear when a real dispatch would refuse
-    history_rolled_over; --nothing-ran is worded as something checkable and shows in status once used."""
+    """Round 4 RS4-7, OP4-3, failing closed (round 5): plain reconcile with nothing open gives no all-clear when a real
+    dispatch would refuse history_rolled_over, and says there is no override: this campaign makes no real run."""
     root, pid, x = outside_real_run(capsys, tmp_path, fake)
     other_runs(fake, tmp_path, 25)
     rc, out = cli(capsys, "reconcile", root, fake)
     assert rc == 1 and "nothing open, but none of the 3 runs the robot listed at this step's look at " in out, out
-    assert "only if you know from the bench or your records that no run of this protocol started since " in out
-    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, fake.lpc_run(pid), "real", extra=[*REAL,
-                                                                                                  "--nothing-ran"]))
-    assert rc == 0 and plays(fake) == ["play"], out
-    assert "--nothing-ran: the operator stated that no run of this protocol had started unseen" in cli(
-        capsys, "status", root)[1]
+    assert "with no override: this campaign makes no real run. If you know from the bench that no run of this " \
+           "protocol started since " in out and "start a new campaign folder" in out
+    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, fake.lpc_run(pid), "real", extra=REAL))
+    assert rc == 2 and "REFUSED [history_rolled_over]" in out and plays(fake) == [], out
 
 
 def test_idle_run_robot_start_did_not_make_is_cancelled(tmp_path, fake, capsys, monkeypatch):
-    """Round 4 RS4-2: robot start made no run, and the operator set one up in the App with Skip pauses on. Reconcile
-    offers Start only for a run robot start made with the parameters dispatch checked, so this one is to be
-    Cancelled; started anyway and confirmed, it gets WARNINGs and made_by_robot_start false."""
+    """Round 4 RS4-2, round 5: robot start made no run, and the operator set one up in the App with Skip pauses on.
+    Reconcile says to cancel it (never start it there); started anyway, it is the one run that played and the
+    dispatch's records name no other, so it confirms with WARNINGs and made_by_robot_start false, and the report's
+    execution section fails."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
     open_without_a_run(capsys, root, fake, lpc, monkeypatch)
     x = fake.lpc_run(pid, {"dry_run": True})
     rc, out = cli(capsys, "reconcile", root, fake)
     assert rc == 1 and (f"An idle run (made, never started), {x}: Cancel it at the touchscreen "
-                        f"({fr._stop(fake.host, x)} also cancels it): robot start did not make it, so Start would play "
-                        "a run no dispatch checked; then reconcile again.") in out and "Start or Cancel" not in out, out
-    assert "1 candidate. See the idle run below first, then reconcile again" in out      # round 4 OP4-7
+                        f"({fr._stop(fake.host, x)} also cancels it); never Start it there: a run starts only through "
+                        "followup_run dispatch; then reconcile again.") in out and "Start or Cancel" not in out, out
+    assert "1 candidate. Cancel the idle run below at the touchscreen, then reconcile again" in out
     fake.touchscreen(x, "start")
     rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", x[:12])
-    assert rc == 0 and f"WARNING: robot start did not report run {x}" in out, out
+    assert rc == 0 and f"records do not name run {x} (robot start printed no run id" in out, out
     assert f"WARNING: run {x} has dry_run true (dispatch checked false)" in out
     seen = rows(root)[-1]["seen"]
     assert seen["made_by_robot_start"] is False and seen["parameters_differ"]
 
 
-def test_confirm_run_names_robot_starts_run_once_unlisted(tmp_path, fake, capsys):
-    """Round 4 RS4-3, RS4-4: robot start reported run P PLAYING; P ended and dropped off the list. A Run again X that
-    is still listed is not this dispatch's run; --confirm-none cannot close it (the decision ran there); P confirms
-    from robot start's report."""
+def test_a_dispatch_whose_run_dropped_off_stays_open(tmp_path, fake, capsys):
+    """Round 4 RS4-3, RS4-4, failing closed (round 5): robot start reported run P PLAYING; P ended and dropped off the
+    list while a Run again X is still listed: two runs played (played_twice). Once X drops off too, --confirm-none
+    cannot close the dispatch (robot start named P) and --confirm-run P is refused (not listed): it stays OPEN."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
     assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
     p = started(root)
@@ -1279,22 +1319,20 @@ def test_confirm_run_names_robot_starts_run_once_unlisted(tmp_path, fake, capsys
     other_runs(fake, tmp_path, 19)          # P drops off the list; X stays
     assert p not in fake.runs and x in fake.runs
     rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", x[:12])
-    assert rc == 2 and (f"REFUSED [not_this_dispatch]: robot start printed run {p}, which started; run {x} is not the "
-                        f"run this dispatch made: confirm {p} (the robot no longer lists it: --confirm-run with its id "
-                        "closes this dispatch from robot start's report)") in out, out
+    assert rc == 2 and f"REFUSED [played_twice]: runs {x}, {p} of this protocol played after this dispatch" in out, out
     other_runs(fake, tmp_path, 1)           # X drops off too: no candidate is left
     rc, out = cli(capsys, "reconcile", root, fake, "--confirm-none")
-    assert rc == 2 and f"robot start reported run {p} PLAYING, so the decision ran there and --confirm-none" in out, out
+    assert rc == 2 and (f"REFUSED [run_created]: robot start reported run {p}, and the robot does not list it now, so "
+                        "neither --confirm-none nor --confirm-run can close this dispatch") in out, out
     rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", p[:12])
-    assert rc == 0 and (f"RECONCILED: the follow-up's Flex run is {p} (robot start reported it PLAYING; the robot no "
-                        "longer lists it, practice)") in out, out
-    assert rows(root)[-1]["run_id"] == p and rows(root)[-1]["seen"]["from_journal"] is True
+    assert rc == 2 and f"REFUSED [run_not_listed]: robot start reported run {p} PLAYING" in out, out
+    assert state(root)["open"] and not state(root)["runs"]
 
 
 def test_spent_and_repeated_decisions_say_what_a_new_campaign_does(tmp_path, fake, capsys):
-    """Round 4 RS4-4, RS4-6: a new campaign from the same main records makes the same decision, so the spent refusal
-    says it repeats this follow-up; a second started real run of a spent decision is recorded as such, and status
-    counts the plays."""
+    """Round 4 RS4-4, RS4-6, failing closed (round 5): a new campaign from the same main records makes the same
+    decision, so the spent refusal says it repeats this follow-up. A Run again on the real deck after the real run is
+    never recorded: pull's look ends the campaign, status says ENDED, and the report fails 'played once'."""
     root, pid, lpc = ready(capsys, tmp_path, fake, "real", evidence="measured")
     assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=REAL))[0] == 0
     p = started(root)
@@ -1307,29 +1345,14 @@ def test_spent_and_repeated_decisions_say_what_a_new_campaign_does(tmp_path, fak
     x = fake.lpc_run(pid)                   # Run again on the real deck
     fake.touchscreen(x, "start")
     fake.finish(x)
-    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", x[:12], "--as", "real", "--note",
-                  "Run again at the touchscreen")
-    assert rc == 0 and f"; it records a second real run of this decision, which run {p} spent already." in out, out
-    assert f"decision   SPENT by the started real run {p}; played 2 times ({p}, {x})" in cli(capsys, "status", root)[1]
-
-
-def test_adopted_practice_after_the_real_upload_warns(tmp_path, fake, capsys):
-    """Round 4 RS4-5: a run made after the step's real upload adopted --as practice leaves the decision unspent: a
-    WARNING, and pull's next line says how to adopt it again as real, which then spends the decision."""
-    root, pid, lpc = ready(capsys, tmp_path, fake, "real", evidence="measured")
-    fake.touchscreen(lpc, "start")
-    fake.finish(lpc)
-    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", lpc[:12], "--note", "Start pressed in the App")
-    assert rc == 2 and "REFUSED [no_mode]: --adopt-run needs --as real (cells and kit reagents were on the deck) or " \
-                       "--as practice (water stood in)." in out
-    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", lpc[:12], "--as", "practice", "--note",
-                  "Start pressed in the App")
-    assert rc == 0 and f"WARNING: run {lpc} was made after this step's real upload" in out and not state(root)["spent"]
     rc, out = cli(capsys, "pull", root, fake)
-    assert rc == 0 and f"run {lpc} was adopted as practice: if cells and kit reagents were on its deck, adopt it " \
-                       "again as real" in out and "--as real" in out, out
-    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", lpc[:12], "--as", "real", "--note", "the real deck")
-    assert rc == 0 and "this started real run spends the decision" in out and state(root)["spent"], out
+    assert rc == 1 and f"next       ENDED: run {x} of this protocol started on the robot outside" in out, out
+    out = cli(capsys, "status", root)[1]
+    assert f"decision   SPENT by the started real run {p}" in out and f"next       ENDED: run {x}" in out, out
+    from flexbench import followup_report as frep
+    ex = frep.build_report(root)["execution"]
+    assert ex["verdict"] == "FAKE ROBOT (no verdict)" and not next(c for c in ex["checks"]
+                                                                   if c["name"] == "played once")["ok"]
 
 
 def test_failed_practice_run_is_not_followed_by_the_real_run(tmp_path, fake, capsys):
@@ -1345,27 +1368,9 @@ def test_failed_practice_run_is_not_followed_by_the_real_run(tmp_path, fake, cap
     assert "renew the deck" not in out and "--mode real" not in out
 
 
-def test_saved_log_is_read_before_any_request(tmp_path, fake, capsys):
-    """Round 4 RS4-9: --from-file is read before any request, in reconcile and in pull; a folder or a missing file is
-    REFUSED [missing] with nothing sent, never a traceback."""
-    root, pid, lpc = ready(capsys, tmp_path, fake)
-    assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
-    rid = started(root)
-    (tmp_path / "saved").mkdir()
-    for bad in (tmp_path / "saved", tmp_path / "nothing.json"):
-        n = len(fake.requests)
-        rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12], "--from-file", bad)
-        assert rc == 2 and "REFUSED [missing]" in out and "Nothing was sent" in out and len(fake.requests) == n, out
-    assert cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12])[0] == 0
-    fake.finish(rid)
-    n = len(fake.requests)
-    rc, out = cli(capsys, "pull", root, fake, "--from-file", tmp_path / "saved")
-    assert rc == 2 and "REFUSED [missing]" in out and len(fake.requests) == n, out
-
-
 def test_pull_and_upload_see_a_run_started_outside_dispatch(tmp_path, fake, capsys):
-    """Round 4 OP4-2: after the practice run, Run again and Start make a run no dispatch checked. pull and upload
-    already talk to the robot: neither says to renew the deck while it is unrecorded; both name the adopt way."""
+    """Round 4 OP4-2, failing closed (round 5): after the practice run, Run again and Start make a run no dispatch
+    checked. pull's look sees it and says ENDED (never to renew the deck); upload then refuses it, nothing sent."""
     root, pid, lpc = ready(capsys, tmp_path, fake, evidence="measured")
     assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
     rid = started(root)
@@ -1374,12 +1379,14 @@ def test_pull_and_upload_see_a_run_started_outside_dispatch(tmp_path, fake, caps
     x = fake.lpc_run(pid)                   # Run again, then Start at the touchscreen
     fake.touchscreen(x, "start")
     rc, out = cli(capsys, "pull", root, fake)
-    assert f"run {x} of this protocol started outside followup_run dispatch and is not recorded: record it before " \
-           "anything else: python -m flexbench.followup_run reconcile" in out, out
+    assert rc == 1 and f"next       ENDED: run {x} of this protocol started on the robot outside followup_run " \
+                       "dispatch" in out, out
     assert "renew the deck" not in out
     fake.finish(x)
+    n = len(fake.requests)
     rc, out = cli(capsys, "upload", root, fake, "--mode", "real", "--wait", 5)
-    assert rc == 0 and f"WARNING: run {x} of this protocol started outside followup_run dispatch" in out, out
+    assert rc == 2 and f"REFUSED [protocol_already_ran]: run {x} of this protocol" in out, out
+    assert len(fake.requests) == n
 
 
 def test_upload_next_steps_name_what_dispatch_checks(tmp_path, fake, capsys):
@@ -1424,7 +1431,7 @@ def test_dispatch_that_played_nothing_says_now_and_never_started_closes(tmp_path
     rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc))
     assert rc == 1 and "Before anything else (now): " in out and "first pause" not in out, out
     rc, out = cli(capsys, "reconcile", root, fake)
-    assert rc == 1 and "1 candidate. See the idle run below first, then reconcile again" in out, out
+    assert rc == 1 and "1 candidate. Cancel the idle run below at the touchscreen, then reconcile again" in out, out
     fake.touchscreen(made["p"], "cancel")
     rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", made["p"][:12])
     assert rc == 0 and "never started: nothing ran; a new dispatch is allowed." in out and "watch" not in out, out

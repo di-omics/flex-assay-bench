@@ -298,11 +298,11 @@ def _robot(rb: dict | None) -> tuple[dict | None, str]:
 
 
 def _sent(inp: dict, run: dict | None) -> dict:
-    """The start_sent row of run's dispatch; an adopted run's own reconciled row (it names its protocol and plan)."""
+    """The start_sent row of run's dispatch."""
     if not run:
         return {}
     return next((r for r in inp["journal"]["rows"] if r.get("event") == "start_sent"
-                 and r.get("dispatch_id") == run.get("dispatch_id")), run if run.get("adopted") else {})
+                 and r.get("dispatch_id") == run.get("dispatch_id")), {})
 
 
 def _offset_keys(offsets) -> set:
@@ -336,12 +336,13 @@ def execution_section(inp: dict) -> dict:
         how = ("still OPEN: reconcile first" if c is None else f"closed with no run, by {c.get('by')}"
                if not c.get("run_id") else f"reconciled by {c.get('by')}: run {c['run_id']} ({c.get('status')} then, "
                                            f"{'started' if c.get('started_at') else 'never started'})")
-        findings.append(f"dispatch   {did} ({x.get('mode')}) sent {x.get('at')}: {out}; {how}" + (
-            "; --nothing-ran: the operator stated that no run of this protocol had started unseen while the robot's "
-            "run list rolled over" if x.get("nothing_ran") else ""))
-    findings += [f"adopted    run {r['run_id']} ({r.get('mode')}, {r.get('status') or 'no longer listed'}), by "
-                 f"{r.get('by')}: {r.get('note')}" for r in st["runs"] if r.get("adopted")]
+        findings.append(f"dispatch   {did} ({x.get('mode')}) sent {x.get('at')}: {out}; {how}")
     real = list(dict.fromkeys(r["run_id"] for r in started if r.get("mode") == "real"))
+    others = [i for i in dict.fromkeys(x.get("id") for r in rows for x in r.get("step_runs") or []
+                                       if isinstance(x, dict) and x.get("started_at"))
+              if i not in st["known_runs"] and not st["open"]]          # an open dispatch's run is not reconciled yet
+    findings += [f"outside    run {i} of this protocol started outside followup_run dispatch (a journaled look saw "
+                 "it): nothing records such a run, and the campaign ended there" for i in others]
     checks: list[dict] = []
     sec = {"verdict": None, "robot": robot, "run": None, "findings": findings, "checks": checks}
     if j["unreadable"]:
@@ -352,14 +353,15 @@ def execution_section(inp: dict) -> dict:
         return {**sec, "verdict": "OPEN", "findings": findings + ["a dispatch is OPEN: python -m flexbench.followup_run"
                                                                    " reconcile first"]}
     if run is None:
-        return {**sec, "verdict": "NOT RUN", "findings": findings + [
-            "no started run is reconciled in this journal (a run started outside followup_run dispatch counts once "
-            "reconcile --adopt-run records it)"]}
+        return {**sec, "verdict": "FAIL" if others else "NOT RUN", "findings": findings + [
+            "no started run is reconciled in this journal (a run started outside followup_run dispatch is never "
+            "recorded)"]}
     rid, mode = run.get("run_id"), run.get("mode")
-    if real:                        # RS4-6: one decision, one started real run
-        checks.append(_check("played once", len(real) == 1, f"the decision played once, in run {real[0]}" if len(real)
-                             == 1 else f"the decision played {len(real)} times ({', '.join(real)}); this section "
-                                       f"reads run {rid}"))
+    if real or others:              # RS4-6: one decision, one started real run, and no run outside dispatch
+        checks.append(_check("played once", len(real) <= 1 and not others, (
+            f"the decision played {len(real)} times ({', '.join(real)}); this section reads run {rid}" if len(real) > 1
+            else f"run {', '.join(others)} of this protocol also started, outside followup_run dispatch" if others
+            else f"the decision played once, in run {real[0]}")))
     pulled = [p for p in st["pulled"] if p.get("run_id") == rid]
     p, log = (pulled[-1] if pulled else None), inp["run_logs"].get(rid)
     info = {"id": rid, "mode": mode, "status": run.get("status"), "started_at": run.get("started_at"),
@@ -407,7 +409,7 @@ def execution_section(inp: dict) -> dict:
                                  "the run ended and the log is complete" if ended else
                                  "the run had not ended or the log is incomplete: pull again once it has ended")
                              + ("" if intact else "; NOT the bytes the journal recorded")))
-    outside = run.get("adopted") or (run.get("seen") or {}).get("made_by_robot_start") is False    # RS4-2
+    outside = (run.get("seen") or {}).get("made_by_robot_start") is False    # RS4-2
     if ended:                       # the run's own checks, once it has ended and its log is complete
         checks += [
             _check("status", data.get("status") == "succeeded", f"the run ended {data.get('status')}"),
@@ -426,12 +428,11 @@ def execution_section(inp: dict) -> dict:
                 f", none missing of the {len(want)} from LPC run {s.get('offsets_from_run')}" if want is not None
                 and not short else f"; missing {', '.join(f'{u} in {sl}' for u, sl in short)} of LPC run "
                                    f"{s.get('offsets_from_run')}" if short else
-                "; adopted: no dispatch journaled LPC offsets" if run.get("adopted") else
                 "; start_sent journaled no LPC offsets to compare")),
             _check("dispatch", not outside, f"run {rid} went through followup_run dispatch {run.get('dispatch_id')}"
-                   if not outside else f"run {rid} was started outside followup_run dispatch ({run.get('by')}"
-                   + ("" if run.get("adopted") else f"; robot start of {run.get('dispatch_id')} did not report it")
-                   + "): no operator OK, mount, lift or Skip pauses check came before it started")]
+                   if not outside else f"dispatch {run.get('dispatch_id')}'s records do not name run {rid} ("
+                   f"{run.get('by')}): nothing shows that its operator OK, mount, lift and Skip pauses checks came "
+                   "before it started")]
     verdict = ("FAKE ROBOT (no verdict)" if robot and robot["fake"] else
                "FAIL" if any(c["ok"] is False for c in checks) else
                "NOT PULLED" if any(c["ok"] is None for c in checks) else f"PASS ({mode})")

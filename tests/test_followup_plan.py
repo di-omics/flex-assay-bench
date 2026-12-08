@@ -328,7 +328,7 @@ def test_deck_sheet_renews_every_new_or_fresh_slot(main_plan, tmp_path):
         assert "    C2: a NEW deep-well plate (column 11 empty; Std0..Std7 in column 12)" in renew
         assert (tips == "fresh") == (racks <= new)
         start = ("     Start every run this way, never with Start or Run again on the touchscreen or in the App: a run "
-                 "started there can only be adopted, and an adopted real run fails execution and QC.")
+                 "started there is never recorded, and it ends this campaign.")
         assert lines[lines.index(start) - 1].startswith("     (real mode without init --main-log: add --expect-mount ")
         assert any("never with Run again or Start on the touchscreen or in the App." in ln for ln in renew)
 
@@ -415,7 +415,9 @@ def test_deck_sheet(main_plan, tmp_path):
                 "reagents\n    B2: a NEW assay plate\n    B3: a NEW standards plate\n    A1, B1, C3: racks whose "
                 "columns this run takes are full again (the grids above)\n  Then the run steps below again, with "
                 "--mode real: start it with followup_run dispatch (step 3), never with Run again or Start on the "
-                "touchscreen or in the App.\n\n6. Run steps (mode: practice or real)\n")       # round 3 OP-2, 4 OP4-1
+                "touchscreen or in the App.\n  A campaign gets one real dispatch, whatever becomes of it: if it starts "
+                "no run, start a new campaign (the same decision, with its own protocol id on the robot).\n\n6. Run "
+                "steps (mode: practice or real)\n")       # round 3 OP-2, round 4 OP4-1, round 5
     assert practice in measured and "\n8. After the REAL run\n" in measured
     lone = fp.deck_sheet(*resolved(main_plan, "fresh", evidence="measured", decision={       # round 2 PLAN-5
         **REPEAT, "suspect_wells": ["A10", "A11"], "exclude_wells": ["A10", "E11"]}), tmp_path).splitlines()

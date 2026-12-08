@@ -134,7 +134,7 @@ def _drill(root: pathlib.Path, fake: FakeFlex, sha12: str, child_out: pathlib.Pa
     step("dispatch again", "2 dispatch_open, 0 requests", f"{rc} {_code(text)}, {len(fake.requests) - n} requests")
     rc, text = robot("reconcile", *net)
     rid = next((r for r in fake.runs if r != lpc), "")
-    listed = all(s in text for s in ("1 candidate. Match it at the robot", f"candidate {rid}",
+    listed = all(s in text for s in (f"1 candidate. Match run {rid} at the robot", f"candidate {rid}",
                                      "status     running (started, current run)",
                                      "robot start printed this run id before the interruption"))
     step("reconcile", "1, 1 candidate running", f"{rc}, " + ("1 candidate running" if listed else "another listing"))

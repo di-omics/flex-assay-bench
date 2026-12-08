@@ -26,7 +26,7 @@ Interface (spec 4.1; nothing else here is public):
     journal_read(sdir) -> (rows, n_unreadable): a line is a row only as journal_append writes it (a JSON object,
     schema SCHEMAS["journal"], seq an int equal to its line number, counting every line, at a non-empty str, a
     known event); journal_state(rows) -> {frozen, upload, open, runs, known_runs, spent, spent_by, pulled, started,
-    run}: started are the reconciled rows of started runs (an adopted run is one); run is the reconciled row pull and
+    run}: started are the reconciled rows of started runs; run is the reconciled row pull and
     the report read (the started real run that spent the decision, else the newest started run, else the newest run)
 """
 from __future__ import annotations
@@ -352,7 +352,7 @@ def journal_state(rows: list[dict]) -> dict:
     uploads = [r for r in by["upload_returned"] if r.get("rc") == 0 and r.get("verified") is True]
     opened = [r for r in by["start_sent"] if r.get("dispatch_id") not in closed]
     runs = [r for r in by["reconciled"] if r.get("run_id")]
-    started = [r for r in runs if r.get("started_at") or r.get("adopted") is True]     # adopt records started runs
+    started = [r for r in runs if r.get("started_at")]
     spent_by = next((r for r in started if r.get("mode") == "real"), None)
     return {"frozen": bool(by["upload_sent"]), "upload": uploads[-1] if uploads else None,
             "open": opened[-1] if opened else None, "runs": runs, "known_runs": {r["run_id"] for r in runs},

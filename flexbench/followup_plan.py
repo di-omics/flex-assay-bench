@@ -769,7 +769,9 @@ def deck_sheet(resolved: dict, plan: dict, campaign_dir, operator_ok: str | None
             "practice run took:", *renew,
             f"    {', '.join(racks)}: racks whose columns this run takes are full again (the grids above)",
             "  Then the run steps below again, with --mode real: start it with followup_run dispatch (step 3), never "
-            "with Run again or Start on the touchscreen or in the App."]))
+            "with Run again or Start on the touchscreen or in the App.",
+            "  A campaign gets one real dispatch, whatever becomes of it: if it starts no run, start a new campaign "
+            "(the same decision, with its own protocol id on the robot)."]))
     else:                           # round 4 OP4-5: what a practice-only sheet loads
         sections.append((f"Practice only ({why})", [f"  Every run of this protocol is a practice run: it {water}"]))
     values = (f"     The main run's values: {main_values}." if main_values else
@@ -794,7 +796,7 @@ def deck_sheet(resolved: dict, plan: dict, campaign_dir, operator_ok: str | None
         *([] if why or main_values else ["     (real mode without init --main-log: add --expect-mount <left or "
                                          "right> --expect-lift-mm <mm>, 0 if the main run raised none)"]),
         "     Start every run this way, never with Start or Run again on the touchscreen or in the App: a run "
-        "started there can only be adopted, and an adopted real run fails execution and QC.",
+        "started there is never recorded, and it ends this campaign.",
         f"  4. At the first pause, confirm the run: python -m flexbench.followup_run reconcile --dir {d} --host {host} "
         "lists it (GET only); match it at the robot, then",
         f"     python -m flexbench.followup_run reconcile --dir {d} --host {host} --confirm-run <first 8+ characters "
@@ -809,12 +811,14 @@ def deck_sheet(resolved: dict, plan: dict, campaign_dir, operator_ok: str | None
             f"--go (python -m flexbench robot status --host {host} shows the current run).",
             f"  3. python -m flexbench.followup_run reconcile --dir {d} --host {host} lists the candidate runs (GET "
             "only).",
-            "  4. Match each at the robot by protocol name (it holds the tag) and start time; an idle run: Start it "
-            "only when reconcile offers Start, else Cancel it at the touchscreen, then reconcile again.",
+            "  4. Match each at the robot by protocol name (it holds the tag) and start time; an idle run: Cancel it "
+            "at the touchscreen (never Start it there), then reconcile again.",
             f"  5. python -m flexbench.followup_run reconcile --dir {d} --host {host} --confirm-run <first 8+ "
             "characters of the run id> (or --confirm-none in its place, only when reconcile offers it).",
             f"  6. Then python -m flexbench robot watch --host {host} --run <run id> --out {d}/step-01/runs "
-            "(read-only); pull when it ends."]),
+            "(read-only); pull when it ends.",
+            "  When reconcile says ENDED, no run can close the dispatch (two runs played, or the run is not listed "
+            "now): this campaign runs nothing more, and reconcile says what comes next."]),
         (f"After the {'run' if why else 'REAL run'}", [
             "  Once reconcile has confirmed the run (step 4):",
             f"  python -m flexbench.followup_run pull --dir {d} --host {host}", *_after(why, ev, d, bridge_at)])]

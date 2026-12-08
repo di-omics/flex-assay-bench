@@ -727,28 +727,25 @@ def test_potency_caveat_follows_the_computed_shift(real_campaign, monkeypatch):
     assert not any(frep._POTENCY in f for f in sec["findings"]) and sec["verdict"] == "PASS"
 
 
-def test_execution_names_every_real_run_and_override(real_campaign, tmp_path):
-    """Round 4 RS4-6, RS4-7, RS4-2: a second started real run of the decision, recorded by --adopt-run, FAILs 'played
-    once' and is named; a dispatch's --nothing-ran is shown; a confirmed run robot start did not make FAILs the
-    dispatch check."""
+def test_execution_fails_a_run_outside_dispatch_and_an_unnamed_run(real_campaign, tmp_path):
+    """Round 4 RS4-6 and RS4-2, failing closed (round 5): a started run of the protocol that a journaled look saw and
+    no dispatch made (Run again on the real deck) is never recorded: it is named, and it FAILs 'played once'. A
+    confirmed run the dispatch's records do not name FAILs the dispatch check."""
     root = tmp_path / "two"
     shutil.copytree(real_campaign, root)
-    fio.journal_append(root / "step-01", "reconciled", dispatch_id="adopt-run-x", run_id="run-x", mode="real",
-                       status="succeeded", created_at=T[2], started_at=T[3], by="operator --adopt-run run-x --as real",
-                       note="Run again at the touchscreen", adopted=True, unlisted=False, protocol_id=PID)
+    s1 = root / "step-01"
+    last = next(r for r in reversed(fio.journal_read(s1)[0]) if r["event"] == "pulled")
+    fio.journal_append(s1, "pulled", run_id=RUN, file=last["file"], sha256=last["sha256"], status="succeeded",
+                       complete=True, runs_listed=[RUN, "run-x"],
+                       step_runs=[{"id": "run-x", "protocol_id": PID, "status": "succeeded", "started_at": T[3]}])
     ex = frep.build_report(root)["execution"]
     detail = next(c["detail"] for c in ex["checks"] if c["name"] == "played once")
-    assert ex["verdict"] == "FAIL" and failed(ex) == {"played once"} and f"played 2 times ({RUN}, run-x)" in detail
-    assert any(f.startswith("adopted    run run-x (real, succeeded)") for f in ex["findings"])
-    for kw, what in (({"sent": {"nothing_ran": True}}, "--nothing-ran"), ({"seen": {"made_by_robot_start": False}},
-                                                                          "dispatch")):
-        root = campaign(tmp_path / what.strip("-"), measured=True)
-        engine_record(root)
-        real_run(root, **kw)
-        ex = frep.build_report(root)["execution"]
-        if what == "dispatch":
-            assert ex["verdict"] == "FAIL" and failed(ex) == {"dispatch"}, failed(ex)
-            assert "robot start of " in next(c["detail"] for c in ex["checks"] if c["name"] == "dispatch")
-        else:
-            assert ex["verdict"] == "PASS (real)" and any("--nothing-ran: the operator stated" in f
-                                                          for f in ex["findings"])
+    assert ex["verdict"] == "FAIL" and failed(ex) == {"played once"} and "run run-x of this protocol also" in detail
+    assert any(f.startswith("outside    run run-x of this protocol started outside followup_run dispatch")
+               for f in ex["findings"])
+    root = campaign(tmp_path / "dispatch", measured=True)
+    engine_record(root)
+    real_run(root, seen={"made_by_robot_start": False})
+    ex = frep.build_report(root)["execution"]
+    assert ex["verdict"] == "FAIL" and failed(ex) == {"dispatch"}, failed(ex)
+    assert "records do not name run" in next(c["detail"] for c in ex["checks"] if c["name"] == "dispatch")
