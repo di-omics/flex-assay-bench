@@ -43,6 +43,7 @@ built-in policies on 16 simulated IP-One cases and writes `out/report.html`.
 | `python -m flexbench plan ip1` | one plan: deck, loads, volumes, checks |
 | `python -m flexbench bench` | held-out cases, every policy, plus any `--model name=command` |
 | `python -m flexbench ingest` | after the real dye run: run log and plate values vs the plan |
+| `python -m flexbench.reader_packet --help` | join measured IP-One, cAMP or β-arrestin channels to the archived assay plan |
 | `python -m flexbench robot ...` | Flex HTTP API: status, runs, watch, pull; gated upload and start |
 | `python -m flexbench twin` | export the digital twin's data to `twin/data/` |
 | `python -m flexbench engine-check` | every protocol through the Opentrons engine vs what the twin replays |
@@ -54,6 +55,8 @@ built-in policies on 16 simulated IP-One cases and writes `out/report.html`.
 | `python -m flexbench.bench_report OUT` | the results page of a bench run, `OUT/bench/results.html` |
 
 ## Assays
+
+For physical follow-up, see [the dye profile cross-check, assay controls and reader intake](bench/assay_transfer.md). A separate model comparison uses its own frozen dye protocol.
 
 | Assay | Receptor | Cells | Reference | Kit and manual | Readout |
 |---|---|---|---|---|---|
@@ -191,7 +194,9 @@ the engine's commands as a run log, to check that `ingest` splits them into the 
 shows the twin replays what the robot will be sent. It says nothing about how the liquid behaves,
 or where the labware really sits; the dyed-water run checks those.
 
-## The dyed-water run
+## The 100 µL dyed-water protocol
+
+A separate model comparison uses its own [80 µL protocol, plate map and scorer](https://github.com/di-omics/ot-flex-automation/tree/c1eecdef59a88e8f8a40e557164a02babb1c1d5a/bench). The commands below are for this repository's 100 µL plate.
 
 11-point 2-fold dilution of blue food dye in water, 8 replicate rows, a water blank in column 12,
 100 uL per well. Run 1 dilutes in the 96-well plate (`protocols/dye_96_p1000.py`, about 8 min);

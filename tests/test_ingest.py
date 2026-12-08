@@ -215,10 +215,12 @@ def test_an_empty_or_foreign_log_gives_no_steps(tmp_path):
 
 # ----------------------------------------------------------------------------- plate values
 
-def test_read_plate_csv_skips_comments_headers_and_junk(tmp_path):
+def test_read_plate_csv_skips_metadata_and_preserves_named_reader_errors(tmp_path):
     path = tmp_path / "plate.csv"
     path.write_text("# exported 10 Dec\nWell,Abs\nA1,0.512\nB12, 0.04\nZ9,1.0\nC3,overflow\nnot a row\n")
-    assert ingest.read_plate_csv(path) == {"A1": 0.512, "B12": 0.04}
+    values = ingest.read_plate_csv(path)
+    assert math.isnan(values.pop("C3"))
+    assert values == {"A1": 0.512, "B12": 0.04}
 
 
 def test_dilution_on_plan_reads_as_2_fold(dye_plan, tmp_path):
@@ -274,3 +276,66 @@ def test_report_rows_before_the_run_have_no_observed_values(dye_plan):
     assert all("observed" not in r for r in rows)
     assert _row(rows, "Volume per well")["predicted"] == "100 uL in every well"
     assert _row(rows, "Tips used")["predicted"] == "12 columns of 200 uL filter tips (96 tips)"
+
+
+def test_partial_plate_reports_measured_wells_separately_from_omissions(dye_plan, tmp_path):
+    plate = _plate(dye_plan)
+    del plate["A1"]
+    del plate["H12"]
+    plate.update(A2=float("nan"), B2=float("inf"), B12=float("-inf"), C2=BLANK)
+    # Include the overrange token from a reader export alongside nonfinite numeric values.
+    csv = tmp_path / "partial.csv"
+    csv.write_text("Well,value\n" + "".join(f"{w},{v}\n" for w, v in plate.items() if w != "D2") + "D2,OVER\n")
+    result = ingest.dilution_vs_plan(dye_plan, ingest.read_plate_csv(csv), _standard(dye_plan))
+    coverage = result["coverage"]
+    assert not coverage["complete"]
+    dye = coverage["dye"]
+    assert (dye["planned"], dye["measured"], dye["scored"], dye["on_plan"], dye["off_plan"]) == (88, 84, 84, 83, 1)
+    assert dye["missing"] == ["A1"]
+    assert set(dye["unusable"]) == {"A2", "B2", "D2"}
+    assert coverage["blank"] == {"planned": 8, "measured": 6, "missing": ["H12"], "unusable": ["B12"]}
+    assert result["off_by_more_than_1_4_fold"] == ["C2"]
+    identity = _row(ingest.rows(dye_plan, dil=result), "Well identity")
+    assert "Measured 84/88 dye wells and 6/8 blanks" in identity["observed"]
+    assert "83 were on plan" in identity["observed"]
+    json.dumps(result, allow_nan=False)
+
+
+def test_absent_column_contributes_no_dilution_steps_across_gap(dye_plan):
+    plate = _plate(dye_plan)
+    for row in "ABCDEFGH":
+        del plate[f"{row}5"]
+    result = ingest.dilution_vs_plan(dye_plan, plate, _standard(dye_plan))
+    assert result["coverage"]["dye"]["on_plan"] == 80
+    assert result["coverage"]["fold_steps"] == {"measured": 8, "planned": 10}
+    assert result["fold_median"] == 2.0
+    fold = _row(ingest.rows(dye_plan, dil=result), "Dilution factor per step")
+    assert "8/10 adjacent steps measured" in fold["observed"]
+
+    # Two nonadjacent columns alone cannot establish a one-column dilution factor.
+    plate = {w: v for w, v in plate.items() if w[1:] in ("4", "6", "12")}
+    result = ingest.dilution_vs_plan(dye_plan, plate, _standard(dye_plan))
+    assert result["coverage"]["fold_steps"]["measured"] == 0
+    assert result["fold_median"] is None
+
+
+@pytest.mark.parametrize("failure", ["missing blanks", "unusable blanks", "unusable standards"])
+def test_uncalibrated_partial_report_retains_raw_coverage(dye_plan, failure):
+    plate, standard = _plate(dye_plan), _standard(dye_plan)
+    if failure == "unusable standards":
+        standard = {w: float("inf") for w in standard}
+    else:
+        for row in "ABCDEFGH":
+            well = f"{row}12"
+            if failure == "unusable blanks":
+                plate[well] = float("nan")
+            else:
+                del plate[well]
+    result = ingest.dilution_vs_plan(dye_plan, plate, standard)
+    assert result["calibration_error"]
+    assert result["calibration"] is result["median_log2_error"] is result["fold_median"] is None
+    assert not result["coverage"]["complete"]
+    dye = result["coverage"]["dye"]
+    assert (dye["measured"], dye["scored"], dye["on_plan"], dye["off_plan"]) == (88, 0, 0, 0)
+    assert "Dye wells unscored" in _row(ingest.rows(dye_plan, dil=result), "Well identity")["observed"]
+    json.dumps(result, allow_nan=False)
