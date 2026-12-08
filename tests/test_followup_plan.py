@@ -1,0 +1,319 @@
+"""The follow-up plan core (flexbench.followup_io, flexbench.followup_plan): spec section 11, items 1-10.
+
+Offline and robot-free. The slow test runs the opentrons engine on a rendered follow-up protocol.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+
+import pytest
+
+from flexbench import followup_io as fio
+from flexbench import followup_plan as fp
+from flexbench import reader_packet, render_flex
+from flexbench.design import Compound, Config, build
+
+SHA_PLAN, SHA_DEC = "9b1c2d3e" + "0" * 56, "77e0" + "0" * 60
+REPEAT = {"call": "handling_error", "suspect_wells": ["A10"], "exclude_wells": ["A10"],
+          "next": {"type": "repeat", "well": "A10"}, "rationale": "series disagree at columns [10]"}
+NEED = {"t50": 6, "t200": 3, "t1000": 1}
+EXEC = "    used = {t: 0 for t in tip_cols}\n"
+PATCHED = "    used = {t: TIP_START.get(t, 0) for t in tip_cols}\n"
+HEADER = "# Tips: full racks; the protocol takes tips from column 1 of each rack onward.\n"
+PICKS = [["A2", "A5"], ["C3", "A2"], ["C1", "A2"], ["A2", "A6"], ["A2", "A7"], ["C1", "A3"], ["C1", "A4"],
+         ["A2", "A8"], ["A2", "A9"], ["A2", "A10"]]
+
+
+@pytest.fixture
+def main_plan() -> dict:
+    """The reference-only IP-One 96-well plan of spec 11 (built fresh per test, as conftest's fixtures are)."""
+    carbachol = Compound("carbachol", "reference", 10.0, 10.0)
+    return build(Config(assay="ip1", fmt="96", pipette="p1000", compounds=[carbachol]))
+
+
+def record(main: dict, decision: dict = REPEAT, evidence: str = "fixture") -> dict:
+    """A decision record of spec 3.3 (fixture: labeled, with a FIXTURE_ intake file)."""
+    intake = "step-00/FIXTURE_intake.json" if evidence == "fixture" else "step-00/intake.json"
+    return {"schema": fio.SCHEMAS["decision"], "step": 1, "evidence": evidence,
+            "label": fio.FIXTURE_NOTE if evidence == "fixture" else None,
+            "inputs": {"plan": {"file": "step-00/plan.json", "sha256": SHA_PLAN}, "intake": {"file": intake}},
+            "policy": {"name": "baseline", "kind": "builtin"}, "decision": decision,
+            "chosen": fp.choose(main, decision), "buildable": True, "refusal": None}
+
+
+def resolved(main: dict, tips: str = "plan", decision: dict = REPEAT, evidence: str = "fixture", **kw):
+    return fp.resolve(main, record(main, decision, evidence), tips, main_plan_sha256=SHA_PLAN,
+                      decision_sha256=SHA_DEC, **kw)
+
+
+def refusal(call, *args, **kw) -> str:
+    with pytest.raises(fio.Refusal) as e:
+        call(*args, **kw)
+    assert e.value.msg.endswith("Nothing was sent to the robot.")
+    return e.value.code
+
+
+def takes(recipe: list[dict]) -> list[tuple]:
+    return [(s["take_uL"], s["dmso_uL"]) for s in recipe]
+
+
+def test_hand_recipe_examples(monkeypatch):
+    assert takes(fp.hand_recipe(10.0, 2.0)) == [(20.0, 80.0)]
+    one = fp.hand_recipe(10.0, 0.6666667)
+    assert takes(one) == [(7.0, 98.0)] and one[0]["total_uL"] == 105.0
+    two = fp.hand_recipe(10.0, 0.01014)
+    assert takes(two) == [(5.0, 195.0), (5.5, 130.0)] and two[0]["conc_mM"] == 0.25 and 0 < two[1]["error"] < 0.001
+    assert two[1]["from"] == "step 1 tube 0.25 mM" and two[0]["from"] == "master 10 mM"
+    exact = fp.hand_recipe(10.0, 0.00625)
+    assert len(exact) == 2 and exact[1]["error"] == 0.0 and exact[1]["conc_mM"] == 0.00625
+    assert takes(fp.hand_recipe(10.0, 6.0)) == [(60.0, 40.0)] and takes(fp.hand_recipe(10.0, 10.0)) == [(100.0, 0.0)]
+    assert [refusal(fp.hand_recipe, 10.0, x) for x in (0.006, 12.0, 0.0)] == ["hand_recipe_out_of_range"] * 3
+    monkeypatch.setattr(fp, "MAX_ERR", 1e-12)
+    assert refusal(fp.hand_recipe, 10.0, 0.0249) == "hand_recipe_inexact"
+
+
+def test_choose(main_plan):
+    rep = fp.choose(main_plan, REPEAT)
+    assert list(rep) == ["kind", "well", "compound", "final_uM", "final_uM_asked", "intermediate_mM", "why"]
+    assert rep["final_uM"] == main_plan["assay_map"]["A10"]["final_uM"] == rep["final_uM_asked"]
+    assert (rep["well"], rep["compound"], rep["why"]) == ("A10", "carbachol", "series disagree at columns [10]")
+    new = fp.choose(main_plan, {**REPEAT, "next": {"type": "new_concentration", "final_uM": 0.05070584739008618}})
+    assert (new["final_uM"], new["final_uM_asked"], "well" in new) == (0.0507, 0.05070584739008618, False)
+    for nxt, code in (({"type": "repeat", "well": "b5"}, "repeat_not_dose"), ({"type": "none"}, "decision_no_next"),
+                      ({"type": "new_concentration", "final_uM": 60.0}, "hand_recipe_out_of_range")):
+        assert refusal(fp.choose, main_plan, {**REPEAT, "next": nxt}) == code
+    other = copy.deepcopy(main_plan)
+    other["assay_map"]["A10"]["compound"] = "test-1"
+    assert refusal(fp.reference_only, other) == "not_reference_only"
+    assert refusal(fp.reference_only, {**main_plan, "fmt": "384"}) == "not_built"
+    assert fp.bridge_anchors(main_plan, REPEAT, 10.0) == ["A11", "E11"]
+    assert fp.bridge_anchors(main_plan, {"decision": {**REPEAT, "suspect_wells": ["e11"]}}, 10.0) == ["A11"]
+
+
+@pytest.mark.parametrize("ask", ["A10", 0.0507, 30.0])
+def test_followup_plan_layout(main_plan, ask):
+    nxt = {"type": "repeat", "well": ask} if ask == "A10" else {"type": "new_concentration", "final_uM": ask}
+    res, plan = resolved(main_plan, decision={**REPEAT, "next": nxt})
+    assert all(c["ok"] for c in plan["checks"]), [c for c in plan["checks"] if not c["ok"]]
+    assert {w: r["load_uL"] for w, r in plan["reservoir"].items()} == {"A1": 9100, "A2": 1200, "A3": 1450,
+                                                                        "A4": 1100, "A5": 1350, "A6": 850}
+    assert plan["source_load_uL"] == {f"{r}1": 18.0 for r in "ABCDEFGH"} and plan["standards_load_uL"] == 160.0
+    assert plan["tip_columns"] == NEED and len(plan["assay_map"]) == 48
+    assert {g: len(w) for g, w in plan["followup"]["groups"].items()} == {"vehicle": 8, "reference_bridge": 4,
+                                                                          "condition": 4, "donor_only": 8}
+    assert len(reader_packet.expected_wells(plan, {"assay": "X", "standards": "Y"})) == 48
+    assert plan["deck"] == main_plan["deck"]
+    assert [(op["id"], op["step"]) for op in plan["ops"]] == [
+        ("g001", "compound_prep"), ("g002", "compound_prep"), ("g003", "cells"), ("g004", "compound"),
+        ("g005", "compound"), ("g006", "standards"), ("g007", "standards"), ("p008", "stimulate"),
+        ("g009", "detection"), ("g010", "detection"), ("g011", "detection"), ("p012", "detect")]
+    col3 = [plan["assay_map"][f"{r}3"] for r in "ABCDEFGH"]
+    assert [m["final_uM"] for m in col3] == [10.0] * 4 + [res["condition"]["final_uM"]] * 4
+    assert [m.get("repeat_of") for m in col3] == [None] * 4 + (["A10"] * 4 if ask == "A10" else [None] * 4)
+    assert "Seal the NEW assay plate" in plan["ops"][7]["text"]
+
+
+def test_resolve_tips_modes(main_plan):
+    plan = fp.resolve_tips(main_plan, NEED, "plan")
+    assert [(r["tips"], r["slot"]) for r in plan["racks"]] == [("t50", "A2"), ("t200", "C1"), ("t1000", "C3")]
+    assert (plan["tip_start"], plan["remove_slots"], plan["observed"]) == ({"t50": 4, "t200": 1, "t1000": 1},
+                                                                           ["A1", "B1"], False)
+    fresh = fp.resolve_tips(main_plan, NEED, "fresh")
+    assert [r["slot"] for r in fresh["racks"]] == ["A1", "B1", "C3"] and set(fresh["tip_start"].values()) == {0}
+    assert fresh["remove_slots"] == ["A2", "C1"] and not any(r["partly_used"] for r in fresh["racks"])
+    named = {"t50": ("A2", 5), "t200": ("C1", 2), "t1000": ("C3", 2)}
+    op = fp.resolve_tips(main_plan, NEED, "operator", starts=named)
+    assert (op["racks"], op["tip_start"], op["remove_slots"], op["observed"]) == (
+        plan["racks"], plan["tip_start"], plan["remove_slots"], True)
+    for mode, starts, code in (("operator", {**named, "t50": ("B1", 5)}, "tips_bad_start"),
+                               ("operator", {**named, "t50": ("A2", 8)}, "tips_exhausted"),
+                               ("operator", {"t50": ("A2", 5)}, "tips_bad_start"),
+                               ("run_log", None, "tips_no_log"), ("run-log", None, "tips_mode_bad")):
+        assert refusal(fp.resolve_tips, main_plan, NEED, mode, starts=starts) == code
+    used_up = {**main_plan, "tip_columns": {"t50": 24, "t200": 13, "t1000": 1}}
+    assert refusal(fp.resolve_tips, used_up, NEED, "plan") == "tips_exhausted"
+
+
+def pull_doc(main: dict) -> dict:
+    """A robot.pull_run document of the main run: one succeeded pickUpTip per group, column by column."""
+    slots: dict = {}
+    for r in main["tip_racks"]:
+        slots.setdefault(r["tips"], []).append(r["slot"])
+    used, cmds = {}, []
+    for op in (op for op in main["ops"] if op["op"] == "group"):
+        k = used.get(op["tips"], 0)
+        used[op["tips"]] = k + 1
+        cmds.append({"id": f"c{len(cmds)}", "commandType": "pickUpTip", "status": "succeeded", "params": {
+            "labwareId": f"lw-{slots[op['tips']][k // 12]}", "wellName": f"A{k % 12 + 1}"}})
+    labware = [{"id": f"lw-{r['slot']}", "loadName": r["load_name"], "location": {"slotName": r["slot"]}}
+               for r in main["tip_racks"]]
+    return {"data": {"status": "succeeded", "labware": labware}, "commands": {"data": cmds},
+            "pulled": {"complete": True}}
+
+
+def test_tips_used_from_log(main_plan):
+    doc = pull_doc(main_plan)
+    assert fp.tips_used_from_log(doc, main_plan) == {"t50": 16, "t200": 13, "t1000": 1}
+    log = fp.resolve_tips(main_plan, NEED, "run_log", doc=doc)
+    assert log["observed"] and log["racks"] == fp.resolve_tips(main_plan, NEED, "plan")["racks"]
+    failed, swapped, partial, running = (copy.deepcopy(doc) for _ in range(4))
+    failed["commands"]["data"][3]["status"] = "failed"
+    first, second = [c["params"] for c in swapped["commands"]["data"] if c["params"]["labwareId"] == "lw-A1"][:2]
+    first["wellName"], second["wellName"] = second["wellName"], first["wellName"]
+    partial["pulled"]["complete"] = False
+    running["data"]["status"] = "running"
+    assert [refusal(fp.tips_used_from_log, d, main_plan) for d in (failed, swapped, partial, running)] == [
+        "tips_ambiguous"] * 4
+
+
+def test_patch_tip_start(main_plan):
+    res, plan = resolved(main_plan)
+    tag, text = res["tag"], fp.render_followup(plan, res)
+    tip_lines = "".join(ln for ln in text.splitlines(keepends=True) if ln.startswith("# Tips: "))
+    assert tip_lines.startswith("# Tips: t50 rack in A2, first full column 5 (columns 1-4 empty)\n")
+    undone = (text.replace(PATCHED, EXEC).replace('TIP_START = {"t1000": 1, "t200": 1, "t50": 4}\n', "")
+              .replace(tip_lines, HEADER))
+    status = (f"follow-up {tag} of main plan 9b1c2d3e; engine record: engine_check.json beside this file; robot runs: "
+              "dispatch.jsonl; FIXTURE decision, practice only")
+    assert undone == render_flex.render(plan, title_suffix=f"follow-up {tag} FIXTURE", status=status)
+    assert f'"protocolName": {json.dumps(res["protocol_name"])}' in text
+    raw = render_flex.render(plan)
+    for broken in (raw.replace(EXEC, ""), raw.replace(HEADER, HEADER * 2), raw.replace("OPS = json.loads(", "OPS = (")):
+        assert refusal(fp.patch_tip_start, broken, res["tips"]["tip_start"], ["# Tips: x"]) == "render_anchor_missing"
+    fres, fplan = resolved(main_plan, "fresh")
+    assert 'TIP_START = {"t1000": 0, "t200": 0, "t50": 0}\n' in fp.render_followup(fplan, fres)
+
+
+def test_resolve_record(main_plan):
+    res, plan = resolved(main_plan)
+    body = {k: v for k, v in res.items() if k not in ("tag", "protocol_file", "protocol_name")}
+    assert res["tag"] == "fu01-" + fio.sha256_obj(body)[:8] and list(res)[:3] == ["schema", "step", "tag"]
+    assert resolved(main_plan) == (res, plan)
+    fresh = resolved(main_plan, "fresh")[0]
+    assert fresh["tag"] != res["tag"] and fresh["protocol_file"] == f"followup_ip1_96_p1000_{fresh['tag']}.py"
+    assert res["protocol_name"] == f"flexbench ip1 96-well follow-up {res['tag']} FIXTURE"
+    assert (res["evidence"], res["label"], res["decision"]["sha256"]) == ("fixture", fio.FIXTURE_NOTE, SHA_DEC)
+    assert all(a["ok"] for a in res["available"]) and res["master_need_uL"] == 27.0
+    assert [(k, t["need_uL"], t["target_mM"]) for k, t in res["tubes"].items()] == [
+        ("R", 72.0, 2.0), ("F", 72.0, res["condition"]["intermediate_mM"])]
+    assert res["bridge"]["main_anchor_wells"] == ["A11", "E11"] and len(res["deck"]) == 8
+    assert plan["tip_racks"] == res["tips"]["racks"] and plan["tip_start"] == res["tips"]["tip_start"]
+    assert plan["followup"]["tag"] == res["tag"] and plan["followup"]["evidence"] == "fixture"
+    measured = resolved(main_plan, evidence="measured")[0]
+    assert measured["evidence"] == "measured" and measured["label"] is None
+    assert not measured["protocol_name"].endswith("FIXTURE")
+    rec = {**record(main_plan), "buildable": False, "refusal": {"code": "decision_no_next", "msg": "none"}}
+    assert refusal(fp.resolve, main_plan, rec, "plan", main_plan_sha256=SHA_PLAN,
+                   decision_sha256=SHA_DEC) == "decision_unbuildable"
+    assert refusal(resolved, main_plan, master_uL=20.0) == "master_short"
+
+
+def test_deck_sheet(main_plan, tmp_path):
+    res, plan = resolved(main_plan)
+    text = fp.deck_sheet(res, plan, tmp_path / "camp")
+    sha12 = hashlib.sha256(fp.render_followup(plan, res).encode()).hexdigest()[:12]
+    for want in ("NEW assay plate", "RESUME", "not verified on hardware", "20 uL master 10 mM + 80 uL DMSO",
+                 "7 uL master 10 mM + 98 uL DMSO", "this run does not load): A1, B1", f"--operator-ok {sha12}",
+                 "t50 rack in A2 (partly used, first full column 5):\n", "--mode practice ",
+                 "          .  .  .  .  U  U  U  U  U  U  o  o      . empty   U this run   o left full\n"):
+        assert want in text, want
+    assert text.isascii() and all(ln.startswith("[FIXTURE] ") for ln in text.splitlines())
+    mres, mplan = resolved(main_plan, "fresh", evidence="measured")
+    measured = fp.deck_sheet(mres, mplan, tmp_path)
+    assert "FIXTURE" not in measured and "not verified" not in measured and measured.isascii()
+    assert "NEW full rack, first column 1" in measured and "this run does not load): A2, C1" in measured
+    for sheet in (text, measured):      # what goes down: white plates (the load name fits clear ones), 1 percent DMSO
+        lines = sheet.splitlines()
+        for plate in res["destination"].values():
+            row = f" {plate['slot']}    {plate['load_name']} "
+            under = next(lines[i + 1] for i, ln in enumerate(lines) if row in ln)
+            assert "white" in under and "not a clear plate" in under, under
+        assert ("(diluent): 1200 uL = 12 uL DMSO + 1188 uL stimulation buffer (1X), so 1 percent DMSO as in the "
+                "robot's 1:100 prep\n") in sheet
+    wrapped = fp.deck_sheet(*resolved(main_plan, decision={**REPEAT, "rationale": "Series disagree.\nRepeat A10."}),
+                            tmp_path)
+    assert all(ln.startswith("[FIXTURE] ") for ln in wrapped.splitlines()), wrapped
+    assert "[FIXTURE]   why: Series disagree. / Repeat A10.\n" in wrapped
+
+
+def test_io_records_and_journal(tmp_path, capsys):
+    p = tmp_path / "rec.json"
+    assert fio.write_once(p, {"a": 1}) == fio.sha256_file(p) and p.read_text() == '{\n "a": 1\n}\n'
+    (tmp_path / "dup.json").write_text('{"a": 1, "a": 2}')
+    (tmp_path / "list.json").write_text("[1]")
+    (tmp_path / "campaign.json").write_text(json.dumps({"schema": fio.SCHEMAS["campaign"], "purpose": "play"}))
+    for call, args, code in ((fio.write_once, (p, {"a": 2}), "exists"),
+                             (fio.read_json, (tmp_path / "dup.json",), "bad_json"),
+                             (fio.read_json, (tmp_path / "list.json",), "bad_json"),
+                             (fio.read_json, (tmp_path / "none.json",), "missing"),
+                             (fio.load_campaign, (tmp_path,), "bad_campaign"),
+                             (fio.reads_of, ({"complete": False},), "intake_incomplete")):
+        assert refusal(call, *args) == code
+    assert fio.write_replace(p, "text\n") == fio.sha256_file(p) and not (tmp_path / "rec.json.part").exists()
+    assert fio.refused(fio.Refusal("exists", "x.")) == 2 and capsys.readouterr().out == "REFUSED [exists]: x.\n"
+    wells = [{"plan_key": "A2", "status": "recorded", "observations": [{"counts": {"620": 1, "665": 2}}]},
+             {"plan_key": "B2", "status": "missing", "observations": []}]
+    assert fio.reads_of({"complete": True, "wells": wells}) == {"A2": {"620": 1, "665": 2}}
+
+    s = fio.step_dir(tmp_path, 1)
+    assert s == tmp_path / "step-01" and fio.journal_read(s) == ([], 0) and fio.step_lock(s).path == s / "run.lock"
+    fio.journal_append(s, "upload_sent", mode="practice")
+    fio.journal_append(s, "upload_returned", rc=0, verified=True, protocol_id="p1")
+    fio.journal_append(s, "start_sent", dispatch_id="d1", mode="real")
+    rows, bad = fio.journal_read(s)
+    st = fio.journal_state(rows)
+    assert [r["seq"] for r in rows] == [1, 2, 3] and bad == 0 and rows[0]["schema"] == fio.SCHEMAS["journal"]
+    assert st["frozen"] and st["upload"]["protocol_id"] == "p1" and st["open"]["dispatch_id"] == "d1"
+    with (s / fio.JOURNAL).open("ab") as f:
+        f.write(b'{"schema": "flexbench.followup_journal/1", "seq": 4, "ev')     # a torn write
+    assert fio.journal_read(s)[1] == 1
+    fio.journal_append(s, "reconciled", dispatch_id="d1", run_id="r1", mode="real", started_at=None)
+    rows, bad = fio.journal_read(s)
+    assert bad == 1 and rows[-1]["seq"] == 5 and fio.journal_state(rows)["open"] is None
+    with pytest.raises(ValueError):
+        fio.journal_append(s, "played")
+    with fio.step_lock(s):
+        assert (s / "run.lock").exists()
+
+    def state(**closing) -> dict:
+        return fio.journal_state([{"event": "start_sent", "dispatch_id": "d"},
+                                  {"event": "reconciled", "dispatch_id": "d", **closing}])
+
+    assert not state(run_id="r", mode="practice", started_at="t")["spent"]
+    assert state(run_id="r", mode="real", started_at="t")["spent"]
+    assert not state(run_id="r", mode="real", started_at=None)["spent"]
+    assert state(run_id=None)["runs"] == [] and state(run_id="r")["known_runs"] == {"r"}
+    kinds = [{"file": "a/FIXTURE_x.csv"}, {"filename": "FIXTURE_y.json"}, {"run_ids": {"assay": "FIXTURE-R"}},
+             {"physical_plate_ids": {"assay": "FIXTURE-A"}}, {"evidence": "fixture"}, {"rows": [{"label": "FIXTURE"}]}]
+    assert [len(fio.fixture_markers(k)) for k in kinds] == [1] * 6
+    assert fio.fixture_markers({"file": "step-00/intake.json", "label": "x", "run_ids": {"assay": "run-1"}}) == []
+    assert fio.evidence_of({}, kinds[4]) == "fixture" and fio.evidence_of({}) == "measured"
+    assert (fio.labeled("x", "fixture"), fio.labeled("x", "measured")) == ("[FIXTURE] x", "x")
+    assert fio.labeled("why: a.\nb.\r\n", "fixture") == "[FIXTURE] why: a. / b."     # free text: one labeled line
+    assert (fio.labeled("e\n\nf", "measured"), fio.labeled("", "fixture")) == ("e / f", "[FIXTURE] ")
+
+
+@pytest.mark.slow
+def test_engine_record_and_wrong_tip_start(main_plan, tmp_path):
+    res, plan = resolved(main_plan)
+    plan_path, proto, out = tmp_path / "plan.json", tmp_path / res["protocol_file"], tmp_path / "engine_analysis.json"
+    fio.write_replace(plan_path, plan)
+    fio.write_replace(proto, fp.render_followup(plan, res))
+    rec = fp.engine_record(proto, plan_path, analysis_out=out)
+    assert rec["ok"] and rec["engine"]["ok"] and rec["tips"]["ok"], rec
+    assert rec["tips"]["engine"] == rec["tips"]["expected"] == PICKS
+    assert rec["runtime_parameters"] == {"mount": "left", "dry_run": False, "lift_mm": 0.0}
+    assert (rec["pipetting_commands"], rec["engine"]["engine_commands"]) == (68, 142)
+    assert rec["engine"]["engine_strokes"] == rec["engine"]["twin_strokes"] == 90
+    assert (rec["analysis_file"], rec["analysis_sha256"]) == (out.name, fio.sha256_file(out))
+    assert (rec["tag"], rec["protocol_sha256"]) == (res["tag"], fio.sha256_file(proto))
+    text = proto.read_text()
+    assert text.count('TIP_START = {"t1000": 1, "t200": 1, "t50": 4}') == 1
+    wrong = tmp_path / "wrong.py"
+    wrong.write_text(text.replace('TIP_START = {"t1000": 1, "t200": 1, "t50": 4}',
+                                  'TIP_START = {"t1000": 0, "t200": 0, "t50": 0}'))
+    bad = fp.engine_record(wrong, plan_path)
+    assert bad["engine"]["ok"] and not bad["tips"]["ok"] and not bad["ok"]
+    assert bad["tips"]["engine"][0] == ["A2", "A1"]

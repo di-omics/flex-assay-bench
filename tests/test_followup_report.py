@@ -1,0 +1,382 @@
+"""The follow-up report (flexbench.followup_report): spec section 11, report tests 1-6, plus each FAIL condition
+of section 2 on its own (spec 4.6) and free text with line breaks on labeled lines (spec I7, 3.8).
+
+Offline and fast: campaigns come from the plan-side calls (fixture, init, decide, prepare; no engine run). The
+engine record, the journal and the pulled run log are written by hand in the formats of spec section 3. Test 3's
+measured-named reads are the simulator's counts rewritten as a plain reader export (new plate ids, no label).
+"""
+from __future__ import annotations
+
+import copy
+import csv
+import json
+import pathlib
+import shlex
+import shutil
+import sys
+
+import pytest
+
+from flexbench import analyze, reader_packet
+from flexbench import followup as fu
+from flexbench import followup_io as fio
+from flexbench import followup_plan as fp
+from flexbench import followup_report as frep
+from flexbench.design import Compound, Config, build
+
+REFERENCE_ONLY = Config(assay="ip1", fmt="96", pipette="p1000",
+                        compounds=[Compound("carbachol", "reference", 10.0, 10.0)])
+MAIN_IDS, FU_IDS = {"assay": "ASSAY-M1", "standards": "STD-M1"}, {"assay": "ASSAY-F1", "standards": "STD-F1"}
+RUN, PID, LPC = "run-7f3a9c2e-0002", "proto-5d1e0001", "run-7f3a9c2e-0001"
+ROBOT = {"name": "flex-7", "robot_serial": "FLX-1234", "robot_model": "OT-3 Standard", "base": "http://10.0.0.5:31950",
+         "fake": False}
+PARAMS = {"mount": "left", "dry_run": False, "lift_mm": 0.0}
+T = [f"2030-01-01T12:00:{s:02d}+00:00" for s in (6, 7, 9, 30)]
+COMMANDS = [("comment", {"message": "g001 cells: fresh cells into columns 2-4"}), ("pickUpTip", {}),
+            ("aspirate", {"volume": 35.0}), ("dispense", {"volume": 35.0}), ("aspirate", {"volume": 35.0}),
+            ("dispense", {"volume": 35.0}), ("dropTipInPlace", {})]
+LIMIT_CHECKS = ("ratio CV vehicle", "ratio CV reference bridge", "ratio CV condition", "standard pairs CV",
+                "Z' (ratio, vehicle vs reference bridge)", "donor-only / vehicle", "buffer-only / Std0",
+                "standard IC50 fold vs main", "window vs main")
+
+
+def measured_intake(plan_path, work: pathlib.Path, seed, ids, run_id, out: pathlib.Path, **kw) -> pathlib.Path:
+    """Simulated counts as a measured reader export would bring them: plate ids of our own, no label column."""
+    fx = fu.make_fixture(plan_path, work / "fx", seed, **kw)
+    with open(fx["csv"], newline="") as f:
+        rows = list(csv.DictReader(f))
+    export = work / "reader_export.csv"
+    with open(export, "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["plate_id", "well", "620", "665"])
+        w.writerows([ids["standards" if "-STD-" in r["plate_id"] else "assay"], r["well"], r["620"], r["665"]]
+                    for r in rows)
+    fio.write_once(out, reader_packet.packet(plan_path, [export], assay_plate_id=ids["assay"],
+                                             standards_plate_id=ids["standards"], run_id=run_id))
+    return out
+
+
+def campaign(tmp: pathlib.Path, fault="A10", measured=False, fu_reads=True, policy_cmd=None) -> pathlib.Path:
+    """A campaign through prepare, plus the follow-up plate's reads (FIXTURE, or measured-named for test 3)."""
+    tmp.mkdir(parents=True, exist_ok=True)
+    plan, root = tmp / "main_plan.json", tmp / "campaign"
+    fio.write_once(plan, json.dumps(build(REFERENCE_ONLY), indent=1) + "\n")
+    if measured:
+        intake = measured_intake(plan, tmp / "main", 7, MAIN_IDS, "run-main-1", tmp / "main_intake.json",
+                                 fault_well=fault)
+        fu.init(root, plan, intake, "experiment")
+    else:
+        fu.init(root, plan, fu.make_fixture(plan, tmp / "main", 7, fault_well=fault)["intake"], "demo")
+    fu.decide(root, policy_cmd=policy_cmd)
+    fu.prepare(root)
+    s1 = root / "step-01"
+    if fu_reads and measured:
+        measured_intake(s1 / "plan.json", tmp / "fu", 11, FU_IDS, RUN, s1 / "intake.json", cells_scale=0.8)
+    elif fu_reads:
+        fu.make_fixture(s1 / "plan.json", s1, 11, cells_scale=0.8)
+    return root
+
+
+def engine_record(root: pathlib.Path) -> None:
+    """engine_check.json of spec 3.6 for the files on disk, ok, as followup check writes it after a clean run."""
+    s1 = root / "step-01"
+    res, picks = fio.read_json(s1 / "resolved.json"), fp.expected_picks(fio.read_json(s1 / "plan.json"))
+    fio.write_replace(s1 / "engine_check.json", {
+        "schema": fio.SCHEMAS["engine"], "tag": res["tag"], "protocol_file": res["protocol_file"],
+        "protocol_sha256": fio.sha256_file(s1 / res["protocol_file"]), "plan_sha256": fio.sha256_file(s1 / "plan.json"),
+        "opentrons": "10.1.0", "checked_at": T[0],
+        "engine": {"ok": True, "engine_commands": 142, "engine_strokes": 90, "twin_strokes": 90, "groups_match": True,
+                   "n_groups": 10, "ingest_ok": True, "lift_mm": 1.5, "diffs": [], "lift_diffs": []},
+        "pipetting_commands": sum(t in ("aspirate", "dispense") for t, _ in COMMANDS),
+        "tips": {"ok": True, "expected": picks, "engine": picks}, "runtime_parameters": PARAMS, "ok": True})
+
+
+def real_run(root: pathlib.Path) -> None:
+    """The journal of a reconciled, started real run on a robot that is not the fake, and its pulled log."""
+    s1 = root / "step-01"
+    res = fio.read_json(s1 / "resolved.json")
+    sha, name = fio.sha256_file(s1 / res["protocol_file"]), res["protocol_name"]
+    did = f"d-20300101T120005Z-{res['tag']}"
+    fio.journal_append(s1, "upload_sent", mode="real", protocol_file=res["protocol_file"], protocol_sha256=sha,
+                       evidence="measured", robot=ROBOT)
+    fio.journal_append(s1, "upload_returned", rc=0, protocol_id=PID, known=False, verified=True, protocol_sha256=sha,
+                       printed=[])
+    fio.journal_append(s1, "start_sent", dispatch_id=did, mode="real", tag=res["tag"], protocol_id=PID,
+                       protocol_name=name, protocol_sha256=sha, offsets_from_run=LPC, lpc_parameters=PARAMS,
+                       expected_parameters=PARAMS, expected_from="the main run log", operator_ok=sha[:12],
+                       note="deck matches the sheet", robot=ROBOT, runs_before=[LPC], evidence="measured")
+    fio.journal_append(s1, "start_returned", dispatch_id=did, rc=0, created_run_id=RUN,
+                       new_runs=[{"id": RUN, "status": "running"}], printed=[], error=None)
+    fio.journal_append(s1, "reconciled", dispatch_id=did, run_id=RUN, mode="real", status="running", created_at=T[0],
+                       started_at=T[1], by=f"operator --confirm-run {RUN[:12]}")
+    cmds = [{"id": f"{RUN}-command-{i:04d}", "commandType": t, "params": p, "status": "succeeded", "createdAt": T[1],
+             "startedAt": T[1], "completedAt": T[2], "error": None} for i, (t, p) in enumerate(COMMANDS)]
+    run = {"id": RUN, "protocolId": PID, "status": "succeeded", "current": False, "createdAt": T[0], "startedAt": T[1],
+           "completedAt": T[3], "errors": [], "labwareOffsets": [{"id": f"{RUN}-offset-0"}],
+           "runTimeParameters": [{"variableName": k, "value": v} for k, v in PARAMS.items()]}
+    fio.write_replace(s1 / "runs" / f"{RUN}.json", {
+        "data": run, "links": {}, "commands": {"data": cmds, "meta": {"cursor": 0, "totalLength": len(cmds)}},
+        "protocol": {"id": PID, "name": name, "files": [{"name": res["protocol_file"], "role": "main"}]},
+        "pulled": {"complete": True, "run_status": "succeeded"}})
+    fio.journal_append(s1, "pulled", run_id=RUN, file=f"runs/{RUN}.json", sha256=fio.sha256_file(s1 / "runs" /
+                                                                                                  f"{RUN}.json"),
+                       status="succeeded", complete=True)
+
+
+def verdicts(rep: dict) -> tuple:
+    return tuple(rep[k]["verdict"] for k in ("software_replay", "execution", "qc"))
+
+
+def failed(sec: dict) -> set:
+    return {c["name"] for c in sec["checks"] if not c["ok"]}
+
+
+def same(a, b) -> bool:
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)     # NaN equals NaN here
+
+
+def stub(reply: dict) -> str:
+    """A policy command that prints one fixed answer."""
+    return f"{shlex.quote(sys.executable)} -c {shlex.quote(f'print({json.dumps(json.dumps(reply))})')}"
+
+
+def repull(edit):
+    """The pulled run log edited on disk, then journaled as pulled again (the newest pull of a run is the one read)."""
+    def change(root: pathlib.Path) -> None:
+        path = root / "step-01" / "runs" / f"{RUN}.json"
+        doc = fio.read_json(path)
+        edit(doc)
+        fio.write_replace(path, doc)
+        fio.journal_append(root / "step-01", "pulled", run_id=RUN, file=f"runs/{RUN}.json",
+                           sha256=fio.sha256_file(path), status=doc["data"]["status"], complete=True)
+    return change
+
+
+def resent(**kv):
+    """The journal's start_sent row rewritten with kv (a hand edit, as the report must not trust the journal)."""
+    def change(root: pathlib.Path) -> None:
+        path = root / "step-01" / fio.JOURNAL
+        rows = [json.loads(ln) for ln in path.read_text().splitlines()]
+        path.write_text("".join(json.dumps({**r, **kv} if r["event"] == "start_sent" else r) + "\n" for r in rows))
+    return change
+
+
+def param(name: str, value):
+    def edit(doc: dict) -> None:
+        for p in doc["data"]["runTimeParameters"]:
+            if p["variableName"] == name:
+                p["value"] = value
+    return edit
+
+
+def failed_pick(doc: dict) -> None:
+    pick = next(c for c in doc["commands"]["data"] if c["commandType"] == "pickUpTip")
+    pick.update(status="failed", error={"detail": "no tip was picked up"})
+
+
+def no_last_dispense(doc: dict) -> None:
+    cmds = doc["commands"]["data"]
+    cmds.remove(next(c for c in reversed(cmds) if c["commandType"] == "dispense"))
+
+
+def second_dispatch(root: pathlib.Path) -> None:
+    """Another start_sent of the protocol, never reconciled: an OPEN dispatch."""
+    sent = next(r for r in fio.journal_read(root / "step-01")[0] if r["event"] == "start_sent")
+    fields = {k: v for k, v in sent.items() if k not in ("schema", "seq", "at", "event")}
+    fio.journal_append(root / "step-01", "start_sent", **{**fields, "dispatch_id": sent["dispatch_id"] + "-2"})
+
+
+DRY = {**PARAMS, "dry_run": True}
+BAD_RUNS = [        # one change to a passing real run -> section 2's verdict and exactly the checks that fail
+    pytest.param((), "PASS (real)", set(), id="unchanged"),
+    pytest.param((repull(lambda d: d["data"].update(status="failed")),), "FAIL", {"status"}, id="status-failed"),
+    pytest.param((repull(lambda d: d["data"].update(status="stopped")),), "FAIL", {"status"}, id="status-stopped"),
+    pytest.param((repull(failed_pick),), "FAIL", {"failed commands"}, id="failed-pickUpTip"),
+    pytest.param((repull(no_last_dispense),), "FAIL", {"pipetting"}, id="dispense-missing"),
+    pytest.param((repull(param("lift_mm", 1.5)),), "FAIL", {"parameters"}, id="lift-1.5"),
+    pytest.param((repull(param("dry_run", True)),), "FAIL", {"parameters"}, id="dry_run-true"),
+    pytest.param((repull(param("dry_run", True)), resent(lpc_parameters=DRY, expected_parameters=DRY)), "FAIL",
+                 {"parameters"}, id="dry_run-true-as-journaled"),
+    pytest.param((repull(lambda d: d["data"].update(protocolId="proto-other")),), "FAIL", {"protocol"},
+                 id="other-protocol-id"),
+    pytest.param((repull(lambda d: d["protocol"]["files"][0].update(name="other.py")),), "FAIL", {"protocol"},
+                 id="other-protocol-file"),
+    pytest.param((resent(protocol_sha256="0" * 64),), "FAIL", {"bytes"}, id="other-bytes-sent"),
+    pytest.param((second_dispatch,), "OPEN", set(), id="dispatch-open")]
+
+
+def test_bridge_math(tmp_path):
+    root = campaign(tmp_path, fu_reads=False)
+    main, fplan = (fio.read_json(root / p) for p in ("step-00/plan.json", "step-01/plan.json"))
+    rec = fio.read_json(root / "step-01/decision.json")
+    dec, anchors = rec["decision"], fp.bridge_anchors(main, rec, 10.0)
+    veh = [w for w, m in main["assay_map"].items() if m.get("kind") == "vehicle"]
+    assert anchors == ["A11", "E11"] and veh
+    mresp = {w: 24.3 if w in veh else 784.6 if w in anchors else 300.0 for w in main["assay_map"]}
+    level = {"vehicle": 22.2, "reference_bridge": 584.4, "condition": 577.6, "donor_only": 1.0}
+    fresp = {w: level[m["group"]] for w, m in fplan["assay_map"].items() if m.get("group")}
+    b = frep.bridge(main, mresp, dec, fplan, fresp, 10.0)
+    assert b["value_IP1_nM"] == pytest.approx(775.4, abs=0.1) and b["anchors"] == anchors and b["reason"] is None
+    assert b["window_ratio"] == pytest.approx((584.4 - 22.2) / (784.6 - 24.3))
+    assert same(frep.bridge(main, mresp, rec, fplan, fresp, 10.0), b)       # the record or its decision
+    for drop, left in ((["A11"], ["E11"]), ([veh[0]], anchors)):     # a suspect well leaves the anchors and V_main
+        one = frep.bridge(main, {**mresp, drop[0]: 1e6}, dict(dec, suspect_wells=drop), fplan, fresp, 10.0)
+        assert one["anchors"] == left and one["value_IP1_nM"] == pytest.approx(775.4, abs=0.1)
+    for d in (dict(dec, suspect_wells=anchors), dict(dec, suspect_wells=["A11"], exclude_wells=["E11"])):
+        gone = frep.bridge(main, mresp, d, fplan, fresp, 10.0)
+        assert (gone["value_IP1_nM"], gone["reason"], gone["anchors"]) == (None, "no_clean_anchor", [])
+    flat = {w: 22.2 if fplan["assay_map"][w]["group"] == "reference_bridge" else v for w, v in fresp.items()}
+    assert frep.bridge(main, mresp, dec, fplan, flat, 10.0)["reason"] == "no_window"
+    assert frep.bridge(main, mresp, dec, fplan, fresp, 10.0, fu_curve_ok=False)["reason"] == "std_curve_failed"
+
+
+def test_fixture_report(tmp_path, capsys):
+    root = campaign(tmp_path)
+    j, txt = frep.write_report(root)
+    rep, lines = fio.read_json(j), txt.read_text(encoding="ascii").splitlines()
+    assert rep["schema"] == fio.SCHEMAS["report"] and rep["evidence"] == "fixture" and rep["label"] == fio.FIXTURE_NOTE
+    assert verdicts(rep) == ("NOT DONE", "NOT RUN", "FIXTURE (no verdict)")      # no engine record, no journal
+    assert rep["inputs"]["intake"]["file"] == "step-01/FIXTURE_intake.json"
+    qc, lim = rep["qc"], frep.QC_LIMITS
+    assert {c["name"] for c in qc["checks"] if c["ok"]} >= set(LIMIT_CHECKS) | {"bridged value", "coverage", "plates"}
+    m = qc["metrics"]
+    assert max(m["ratio_cv"].values()) <= lim["ratio_cv_max"] and m["z_prime"] >= lim["z_prime_min"]
+    assert m["std_ic50_fold"] <= lim["std_ic50_fold_max"] and m["std_neg_frac"] <= lim["std_neg_max_frac"]
+    assert qc["bridge"]["anchors"] == ["A11", "E11"] and qc["bridge"]["value_IP1_nM"] > qc["bridge"]["main_vehicle"]
+    assert qc["refit"]["kind"] == "repeat" and qc["refit"]["after"]["ec50_uM"] > 0
+    assert lines and all(ln.startswith("[FIXTURE] ") for ln in lines)
+    for heading in ("1. SOFTWARE REPLAY: NOT DONE", "2. ACTUAL EXECUTION: NOT RUN", "3. QC: FIXTURE (no verdict)"):
+        assert f"[FIXTURE] {heading}" in lines
+    capsys.readouterr()
+    assert frep.main(["--dir", str(root)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert len(out) == len(lines) and all(ln.startswith("[FIXTURE] ") for ln in out)
+
+
+def test_free_text_lines_stay_labeled(tmp_path, capsys):
+    """A policy's rationale and an engine error with line breaks: every line on the console, in deck.txt and in
+    report.txt still starts "[FIXTURE] ", and each finding stays on one line (spec I7, 3.8)."""
+    why = "Series 1 and 2 disagree at column 10.\nRepeat A10 from a fresh preparation."
+    root = campaign(tmp_path, policy_cmd=stub({"call": "handling_error", "suspect_wells": ["A10"],
+                                               "exclude_wells": ["A10"], "next": {"type": "repeat", "well": "A10"},
+                                               "rationale": why, "model": "stub-1"}))
+    s1 = root / "step-01"
+    engine_record(root)
+    eng = fio.read_json(s1 / "engine_check.json")
+    eng.update(ok=False, engine={"ok": False, "error": "x = (\nSyntaxError: '(' was never closed\n"})   # as opentrons
+    fio.write_replace(s1 / "engine_check.json", eng)
+    _, txt = frep.write_report(root)
+    for text in (capsys.readouterr().out, (s1 / "deck.txt").read_text(), txt.read_text()):
+        assert text and all(ln.startswith("[FIXTURE] ") for ln in text.splitlines()), text
+        assert "column 10. / Repeat A10 from a fresh preparation." in text
+    assert "x = ( / SyntaxError: '(' was never closed" in txt.read_text()
+
+
+def test_qc_pass_needs_everything(tmp_path, monkeypatch):
+    root = campaign(tmp_path, measured=True)
+    engine_record(root)
+    real_run(root)
+    j, txt = frep.write_report(root)
+    rep = fio.read_json(j)
+    assert rep["evidence"] == "measured" and rep["label"] is None and "[FIXTURE]" not in txt.read_text()
+    assert verdicts(rep) == ("PASS", "PASS (real)", "PASS"), (failed(rep["execution"]), failed(rep["qc"]))
+    inp = frep.load_inputs(root)
+
+    def qc(change) -> dict:
+        x = copy.deepcopy(inp)
+        change(x)
+        return frep.qc_section(x, frep.execution_section(x))
+
+    def rows(x, key: str, **kv) -> None:
+        for r in x["journal"]["rows"]:
+            if key in r:
+                r.update(kv)
+
+    fu_data = lambda x: x["intake"]["data"]     # noqa: E731
+    for change, verdict, why in (
+            (lambda x: rows(x, "robot", robot={**ROBOT, "name": fio.FAKE_MARK, "fake": True}), "FAIL", {"execution"}),
+            (lambda x: rows(x, "mode", mode="practice"), "FAIL", {"execution"}),
+            (lambda x: fu_data(x)["run_ids"].update(assay="run-other"), "FAIL", {"run id"}),
+            (lambda x: fu_data(x)["plan_provenance"].update(sha256="0" * 64), "FAIL", {"plan"}),
+            (lambda x: fu_data(x)["physical_plate_ids"].update(standards=MAIN_IDS["standards"]), "FAIL", {"plates"}),
+            (lambda x: x["journal"].update(rows=[r for r in x["journal"]["rows"]
+                                                 if r["event"] not in ("reconciled", "pulled")]),
+             "FAIL", {"execution", "run id"}),
+            (lambda x: x.update(intake=None), "NO DATA", set())):
+        sec = qc(change)
+        assert sec["verdict"] == verdict and failed(sec) == why, (verdict, why, failed(sec))
+    assert qc(lambda x: None)["verdict"] == "PASS"
+    monkeypatch.setitem(frep.QC_LIMITS, "z_prime_min", 0.99)                # a metric outside its limit
+    sec = qc(lambda x: None)
+    assert sec["verdict"] == "FAIL" and failed(sec) == {"Z' (ratio, vehicle vs reference bridge)"}
+
+
+@pytest.fixture(scope="module")
+def real_campaign(tmp_path_factory) -> pathlib.Path:
+    """Test 3's measured campaign with its reconciled, started real run and pulled log: built once, copied per case."""
+    root = campaign(tmp_path_factory.mktemp("real"), measured=True)
+    engine_record(root)
+    real_run(root)
+    return root
+
+
+@pytest.mark.parametrize("changes, verdict, why", BAD_RUNS)
+def test_execution_fail_conditions(real_campaign, tmp_path, changes, verdict, why):
+    """Spec 4.6, section 2: each FAIL condition alone (status, failed commands, pipetting count, parameters and
+    dry_run in a real run, protocol, bytes) and an open dispatch; QC is PASS only while section 2 is PASS (real)."""
+    root = tmp_path / "campaign"
+    shutil.copytree(real_campaign, root)
+    for change in changes:
+        change(root)
+    rep = frep.build_report(root)
+    ex, qc = rep["execution"], rep["qc"]
+    assert (ex["verdict"], failed(ex)) == (verdict, why), [c for c in ex["checks"] if not c["ok"]]
+    passing = verdict == "PASS (real)"
+    assert (qc["verdict"], "execution" in failed(qc)) == (("PASS", False) if passing else ("FAIL", True))
+
+
+def test_sections_are_separate(tmp_path):
+    root = campaign(tmp_path)
+    s1 = root / "step-01"
+    engine_record(root)
+    (s1 / fio.JOURNAL).write_bytes(b"")                                     # an empty journal
+    assert verdicts(frep.build_report(root)) == ("PASS", "NOT RUN", "FIXTURE (no verdict)")
+    proto = s1 / fio.read_json(s1 / "resolved.json")["protocol_file"]
+    proto.write_text(proto.read_text() + "# edited after its engine check\n")
+    rep = frep.build_report(root)
+    assert verdicts(rep) == ("FAIL", "NOT RUN", "FIXTURE (no verdict)")
+    assert failed(rep["software_replay"]) == {"protocol"}
+
+
+def test_refit_mirrors_apply_decision(tmp_path):
+    for fault, kind in (("A10", "repeat"), (None, "new_concentration")):
+        root = campaign(tmp_path / kind, fault=fault, fu_reads=False)
+        main = fio.read_json(root / "step-00/plan.json")
+        resp = analyze.responses(main, fio.reads_of(fio.read_json(root / "step-00/FIXTURE_intake.json")))[0]
+        rec = fio.read_json(root / "step-01/decision.json")
+        ch, d, ref, y = rec["chosen"], rec["decision"], main["target"]["reference"], 512.5
+        assert ch["kind"] == kind
+        if kind == "repeat":
+            want = analyze.summarize(main, {**resp, ch["well"]: y}, exclude=set(d["exclude_wells"]) - {ch["well"]})
+        else:
+            want = analyze.summarize(main, resp, exclude=set(d["exclude_wells"]),
+                                     extra_by_compound={ref: [(ch["final_uM"], y)]})
+        r = frep.refit(main, resp, d, ch, y)
+        assert same(r["after"], want["fits"][ref]) and same(r["before"], analyze.summarize(main, resp)["fits"][ref])
+        assert not same(r["after"], r["before"]) and frep.refit(main, resp, rec, ch, None)["after"] is None
+
+
+def test_label_conflict(tmp_path, capsys):
+    root = campaign(tmp_path, fu_reads=False)
+    s1 = root / "step-01"
+    fx = fu.make_fixture(s1 / "plan.json", tmp_path / "fu-fixture", 11)
+    (s1 / "intake.json").write_bytes(pathlib.Path(fx["intake"]).read_bytes())     # FIXTURE reads named measured
+    with pytest.raises(fio.Refusal) as e:
+        frep.write_report(root)
+    assert e.value.code == "intake_label_conflict" and not (s1 / "report.json").exists()
+    assert frep.main(["--dir", str(root)]) == 2 and "REFUSED [intake_label_conflict]" in capsys.readouterr().out
+    (s1 / "intake.json").unlink()                                           # the reverse: plain reads named FIXTURE_
+    measured_intake(s1 / "plan.json", tmp_path / "fu", 11, FU_IDS, RUN, s1 / "FIXTURE_intake.json")
+    with pytest.raises(fio.Refusal) as e:
+        frep.load_inputs(root)
+    assert e.value.code == "intake_label_conflict"
