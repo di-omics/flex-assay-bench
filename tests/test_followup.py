@@ -213,6 +213,8 @@ def test_prepare_regenerates_until_upload_then_freezes(tmp_path):
     assert fio.read_json(s1 / "resolved.json") == second and fio.read_json(s1 / "plan.json")["followup"]["tag"] == (
         second["tag"])
     assert all(second["tag"] in (s1 / f).read_text() for f in ("deck.txt", second["protocol_file"]))
+    sha12 = fio.sha256_file(s1 / second["protocol_file"])[:12]      # round 2 PLAN-7: the code of the bytes written
+    assert f"--operator-ok {sha12} --note " in (s1 / "deck.txt").read_text()
     named = fu.prepare(root, tips="operator", starts=STARTS)
     assert named["tips"]["racks"] == first["tips"]["racks"] and named["tips"]["observed"]
     assert named["tag"] not in (first["tag"], second["tag"])
@@ -247,6 +249,68 @@ def test_prepare_regenerates_until_upload_then_freezes(tmp_path):
     fio.journal_append(s1, "upload_sent", mode="practice")
     assert refusal(fu.prepare, root, tips="plan") == "frozen"
     assert files(s1) == before
+
+
+def test_prepare_frozen_by_a_journal_row_typed_by_hand(tmp_path):
+    """Round 2 IO-3: a journal line journal_append did not write (here no schema, seq or at) is unreadable, so
+    prepare refuses frozen and leaves the files as they are."""
+    root = campaign(tmp_path)
+    fu.decide(root)
+    fu.prepare(root)
+    s1 = root / "step-01"
+    before = files(s1)
+    (s1 / fio.JOURNAL).write_bytes(b'{"event": "reconciled", "dispatch_id": "d1", "run_id": null}\n')
+    assert refusal(fu.prepare, root, tips="plan") == "frozen" and files(s1) == before
+
+
+def test_deck_code_is_the_code_of_the_protocol_written(tmp_path, monkeypatch):
+    """Round 2 PLAN-7: deck.txt's --operator-ok is sha256[:12] of the protocol bytes prepare wrote, even when a
+    second render would give other bytes (here the written file gets one more line)."""
+    root = campaign(tmp_path)
+    fu.decide(root)
+    write = fu.write_replace
+
+    def written(path, obj):
+        return write(path, obj + "# one more line, written only\n" if str(path).endswith(".py") else obj)
+
+    monkeypatch.setattr(fu, "write_replace", written)
+    res, s1 = fu.prepare(root), root / "step-01"
+    sha12 = fio.sha256_file(s1 / res["protocol_file"])[:12]
+    assert f"--operator-ok {sha12} --note " in (s1 / "deck.txt").read_text()
+
+
+def test_prepare_checks_the_decision_record(tmp_path, capsys):
+    """Round 2 FU-1: prepare builds only from decision.json as decide wrote it for this campaign: the same inputs and,
+    when buildable, the chosen condition choose() gives again (else bad_campaign). A broken record is REFUSED
+    [bad_json] with exit 2, never a traceback. Nothing is built either way."""
+    root, plan = campaign(tmp_path), plan_file(tmp_path)
+    fu.decide(root)
+    fx = fu.make_fixture(plan, tmp_path / "fx-8", 8, fault_well="A10")      # another intake of the same plan bytes
+    fu.init(tmp_path / "other", plan, fx["intake"], "demo")
+    fu.decide(tmp_path / "other")
+    s1 = root / "step-01"
+    path = s1 / "decision.json"
+    good, other = path.read_bytes(), (tmp_path / "other/step-01/decision.json").read_bytes()
+    rec, nan = json.loads(good), good.replace(b'"final_uM": 3.3333333333333335', b'"final_uM": NaN')
+    assert rec["buildable"] and rec["chosen"]["kind"] == "repeat" and nan != good and other != good
+    edits = [(json.dumps({**rec, "chosen": {**rec["chosen"], "final_uM": 1.0}}), "bad_campaign"),     # by hand
+             (other, "bad_campaign"),                       # decided on another intake of the same main plan
+             (json.dumps({**rec, "inputs": {**rec["inputs"], "intake": {}}}), "bad_campaign"),
+             (json.dumps({**rec, "chosen": None}), "bad_json"),     # chosen null while buildable
+             (json.dumps({**rec, "refusal": {"code": "x", "msg": "y"}}), "bad_json"),     # and a refusal too
+             (json.dumps({**rec, "buildable": "yes"}), "bad_json"), (json.dumps({**rec, "chosen": []}), "bad_json"),
+             (json.dumps({**rec, "policy": "baseline"}), "bad_json"), (json.dumps({**rec, "inputs": None}), "bad_json"),
+             (json.dumps({**rec, "decision": {**rec["decision"], "next": "repeat A10"}}), "bad_json"),
+             (nan, "bad_json")]
+    capsys.readouterr()
+    for data, code in edits:
+        path.write_bytes(data if isinstance(data, bytes) else data.encode())
+        assert fu.main(["prepare", "--dir", str(root)]) == 2
+        out = capsys.readouterr().out
+        assert out.startswith(f"REFUSED [{code}]: {path} ") and out.count("\n") == 1, out
+        assert sorted(p.name for p in s1.iterdir()) == ["decision.json", "packet.json"]
+    path.write_bytes(good)
+    assert fu.main(["prepare", "--dir", str(root)]) == 0 and (s1 / "resolved.json").exists()
 
 
 def test_cli_exit_codes(tmp_path, capsys):

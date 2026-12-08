@@ -153,12 +153,79 @@ def repull(edit):
 
 
 def resent(**kv):
-    """The journal's start_sent row rewritten with kv (a hand edit, as the report must not trust the journal)."""
+    """The journal's start_sent row rewritten with kv, a hand edit the report must not trust. Every row keeps its
+    schema, seq and at on the line its seq names, so the journal still reads clean (IO-3)."""
+    assert not {"schema", "seq", "at", "event"} & set(kv)
+
     def change(root: pathlib.Path) -> None:
-        path = root / "step-01" / fio.JOURNAL
-        rows = [json.loads(ln) for ln in path.read_text().splitlines()]
-        path.write_text("".join(json.dumps({**r, **kv} if r["event"] == "start_sent" else r) + "\n" for r in rows))
+        s1 = root / "step-01"
+        rows, bad = fio.journal_read(s1)
+        assert bad == 0 and [r["seq"] for r in rows] == list(range(1, len(rows) + 1))
+        new = [{**r, **kv} if r["event"] == "start_sent" else r for r in rows]
+        (s1 / fio.JOURNAL).write_text("".join(json.dumps(r) + "\n" for r in new))
+        assert fio.journal_read(s1) == (new, 0)
     return change
+
+
+def edited(rel: str, fn):
+    """One campaign record edited by hand after the tools wrote it (rel from the campaign folder)."""
+    def change(root: pathlib.Path) -> None:
+        doc = fio.read_json(root / rel)
+        fn(doc)
+        fio.write_replace(root / rel, doc)
+    return change
+
+
+def main_intake(fn):
+    """The main intake (FIXTURE_intake.json or intake.json, as campaign.json names it) edited by hand."""
+    return lambda root: edited(fio.read_json(root / "campaign.json")["main"]["intake"]["file"], fn)(root)
+
+
+def plan_tag(root: pathlib.Path) -> None:
+    """plan.json's followup.tag edited, then its engine record made again: only the tag is off."""
+    edited("step-01/plan.json", lambda p: p["followup"].update(tag="fu01-00000000"))(root)
+    engine_record(root)
+
+
+def tips_plan_called_fresh(root: pathlib.Path) -> None:
+    """Round 1's case: prepare --tips plan and check, then resolved.json edited to say tips fresh (its tag kept)."""
+    fu.prepare(root, tips="plan")
+    engine_record(root)
+    edited("step-01/resolved.json", lambda r: r["tips"].update(mode="fresh"))(root)
+
+
+def other_pick(eng: dict) -> None:
+    eng["tips"]["engine"][0] = ["D4", "H12"]                               # tips.ok stays true
+
+
+SW_EDITS = [        # one change after check -> section 1 FAIL with exactly these checks, one of them saying this
+    pytest.param(edited("step-01/decision.json", lambda d: d["chosen"].update(why="edited")), {"plan", "resolved"},
+                 "it names another decision.json", id="decision.json"),
+    pytest.param(edited("step-01/plan.json", lambda p: p["followup"]["condition"].update(why="edited")), {"protocol"},
+                 "are NOT the files on disk", id="plan.json"),
+    pytest.param(main_intake(lambda i: i.update(note="edited")), {"decision inputs"},
+                 "NOT the bytes the decision recorded: main intake", id="main-intake"),
+    pytest.param(edited("step-01/packet.json", lambda p: p.update(question="edited")), {"decision inputs"},
+                 "NOT the bytes the decision recorded: packet.json", id="packet.json"),
+    pytest.param(edited("step-01/engine_check.json", other_pick), {"tip wells"}, "D4:H12", id="engine-picks"),
+    pytest.param(tips_plan_called_fresh, {"resolved"}, "so it was edited after prepare", id="resolved-tips-mode"),
+    pytest.param(edited("step-01/resolved.json", lambda r: r.update(protocol_name="flexbench follow-up")), {"resolved"},
+                 "its protocol file or name lacks the tag", id="resolved-protocol-name"),
+    pytest.param(plan_tag, {"plan", "resolved"}, "plan.json carries tag fu01-00000000", id="plan-tag")]
+QC_EDITS = [        # one record QC reads changed on disk -> QC FAIL with exactly these checks; records bound says this
+    pytest.param(edited("step-01/decision.json", lambda d: (d["chosen"].update(well="E10"),
+                                                            d["decision"]["next"].update(well="E10"))),
+                 {"records bound"}, "step-01/decision.json is not the one resolved.json and plan.json name",
+                 id="decision.json"),
+    pytest.param(main_intake(lambda i: i.update(note="edited")), {"records bound"},
+                 "the main intake step-00/intake.json is not the one campaign.json and decision.json name",
+                 id="main-intake"),
+    pytest.param(edited("step-00/plan.json", lambda p: p.update(note="edited")), {"records bound"},
+                 "the main plan step-00/plan.json is not the one", id="main-plan"),
+    pytest.param(edited("step-01/resolved.json", lambda r: r["tips"].update(mode="operator")), {"records bound"},
+                 "step-01/resolved.json was edited after prepare", id="resolved.json"),
+    pytest.param(edited("step-01/plan.json", lambda p: p["followup"].update(tag="fu01-00000000")),
+                 {"records bound", "plan"}, "step-01/plan.json carries tag fu01-00000000", id="plan.json")]
 
 
 def param(name: str, value):
@@ -177,6 +244,12 @@ def failed_pick(doc: dict) -> None:
 def no_last_dispense(doc: dict) -> None:
     cmds = doc["commands"]["data"]
     cmds.remove(next(c for c in reversed(cmds) if c["commandType"] == "dispense"))
+
+
+def hand_row(root: pathlib.Path) -> None:
+    """A row typed by hand (no schema, seq or at): damage, as IO-3 reads it, never a pull to trust."""
+    with open(root / "step-01" / fio.JOURNAL, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"event": "pulled", "run_id": RUN, "status": "succeeded", "complete": True}) + "\n")
 
 
 def second_dispatch(root: pathlib.Path) -> None:
@@ -202,6 +275,7 @@ BAD_RUNS = [        # one change to a passing real run -> section 2's verdict an
     pytest.param((repull(lambda d: d["protocol"]["files"][0].update(name="other.py")),), "FAIL", {"protocol"},
                  id="other-protocol-file"),
     pytest.param((resent(protocol_sha256="0" * 64),), "FAIL", {"bytes"}, id="other-bytes-sent"),
+    pytest.param((hand_row,), "FAIL", {"journal"}, id="hand-typed-row"),
     pytest.param((second_dispatch,), "OPEN", set(), id="dispatch-open")]
 
 
@@ -238,7 +312,8 @@ def test_fixture_report(tmp_path, capsys):
     assert verdicts(rep) == ("NOT DONE", "NOT RUN", "FIXTURE (no verdict)")      # no engine record, no journal
     assert rep["inputs"]["intake"]["file"] == "step-01/FIXTURE_intake.json"
     qc, lim = rep["qc"], frep.QC_LIMITS
-    assert {c["name"] for c in qc["checks"] if c["ok"]} >= set(LIMIT_CHECKS) | {"bridged value", "coverage", "plates"}
+    assert {c["name"] for c in qc["checks"] if c["ok"]} >= set(LIMIT_CHECKS) | {"bridged value", "coverage", "plates",
+                                                                                 "records bound"}
     m = qc["metrics"]
     assert max(m["ratio_cv"].values()) <= lim["ratio_cv_max"] and m["z_prime"] >= lim["z_prime_min"]
     assert m["std_ic50_fold"] <= lim["std_ic50_fold_max"] and m["std_neg_frac"] <= lim["std_neg_max_frac"]
@@ -302,9 +377,15 @@ def test_qc_pass_needs_everything(tmp_path, monkeypatch):
             (lambda x: x["journal"].update(rows=[r for r in x["journal"]["rows"]
                                                  if r["event"] not in ("reconciled", "pulled")]),
              "FAIL", {"execution", "run id"}),
+            (lambda x: fu_data(x).update(complete=False), "FAIL", {"coverage", *LIMIT_CHECKS, "bridged value"}),
+            (lambda x: x.update(resolved=None), "FAIL", {"records bound", "execution"}),
             (lambda x: x.update(intake=None), "NO DATA", set())):
         sec = qc(change)
         assert sec["verdict"] == verdict and failed(sec) == why, (verdict, why, failed(sec))
+    sec = qc(lambda x: x["decision"]["data"]["decision"].update(suspect_wells=["A11", "E11"]))    # both anchors
+    assert (sec["verdict"], failed(sec), sec["bridge"]["value_IP1_nM"], sec["bridge"]["reason"]) == (
+        "FAIL", {"bridged value", "window vs main"}, None, "no_clean_anchor")
+    assert next(c["detail"] for c in sec["checks"] if c["name"] == "bridged value") == "none (no_clean_anchor)"
     assert qc(lambda x: None)["verdict"] == "PASS"
     monkeypatch.setitem(frep.QC_LIMITS, "z_prime_min", 0.99)                # a metric outside its limit
     sec = qc(lambda x: None)
@@ -333,6 +414,57 @@ def test_execution_fail_conditions(real_campaign, tmp_path, changes, verdict, wh
     assert (ex["verdict"], failed(ex)) == (verdict, why), [c for c in ex["checks"] if not c["ok"]]
     passing = verdict == "PASS (real)"
     assert (qc["verdict"], "execution" in failed(qc)) == (("PASS", False) if passing else ("FAIL", True))
+
+
+@pytest.fixture(scope="module")
+def checked_campaign(tmp_path_factory) -> pathlib.Path:
+    """A FIXTURE campaign through prepare with an ok engine record (software replay PASS): built once, copied."""
+    root = campaign(tmp_path_factory.mktemp("checked"), fu_reads=False)
+    engine_record(root)
+    return root
+
+
+@pytest.mark.parametrize("change, why, said", SW_EDITS)
+def test_software_replay_single_changes(checked_campaign, tmp_path, change, why, said):
+    """Section 1 binding by binding (REP-1, REP-3): one record changed after check fails the check that binds it, and
+    the resolved check recomputes the tag (tag_of), the protocol names (names_ok) and plan.json's tag."""
+    root = tmp_path / "campaign"
+    shutil.copytree(checked_campaign, root)
+    assert frep.software_section(frep.load_inputs(root))["verdict"] == "PASS"
+    change(root)
+    sw = frep.build_report(root)["software_replay"]
+    assert (sw["verdict"], failed(sw)) == ("FAIL", why), [c for c in sw["checks"] if not c["ok"]]
+    assert any(said in c["detail"] for c in sw["checks"] if c["ok"] is False), said
+
+
+@pytest.mark.parametrize("change, why, said", QC_EDITS)
+def test_qc_needs_bound_records(real_campaign, tmp_path, change, why, said):
+    """REP-2: QC PASS needs every record it reads bound to the others; a failure names the record, and the other 2
+    sections keep their own verdicts."""
+    root = tmp_path / "campaign"
+    shutil.copytree(real_campaign, root)
+    change(root)
+    rep = frep.build_report(root)
+    qc = rep["qc"]
+    assert (qc["verdict"], failed(qc)) == ("FAIL", why), [c for c in qc["checks"] if not c["ok"]]
+    assert said in next(c["detail"] for c in qc["checks"] if c["name"] == "records bound")
+    assert verdicts(rep)[:2] == ("FAIL", "PASS (real)")
+
+
+def test_fixture_followup_reads_label_a_measured_campaign(real_campaign, tmp_path):
+    """Spec I7 and 10 (REP-5): FIXTURE follow-up reads in a measured campaign make the report FIXTURE: no QC verdict,
+    and every report.txt line starts "[FIXTURE] ", even beside a real run's PASS."""
+    root = tmp_path / "campaign"
+    shutil.copytree(real_campaign, root)
+    s1 = root / "step-01"
+    (s1 / "intake.json").unlink()
+    fu.make_fixture(s1 / "plan.json", s1, 11, cells_scale=0.8)
+    j, txt = frep.write_report(root)
+    rep, lines = fio.read_json(j), txt.read_text(encoding="ascii").splitlines()
+    assert (rep["evidence"], rep["label"], rep["inputs"]["intake"]["file"]) == (
+        "fixture", fio.FIXTURE_NOTE, "step-01/FIXTURE_intake.json")
+    assert verdicts(rep) == ("PASS", "PASS (real)", "FIXTURE (no verdict)")
+    assert lines and all(ln.startswith("[FIXTURE] ") for ln in lines)
 
 
 def test_sections_are_separate(tmp_path):

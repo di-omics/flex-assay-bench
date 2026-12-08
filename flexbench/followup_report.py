@@ -3,14 +3,16 @@
 What it is: a reader of one campaign folder's records (spec 3, 4.6, 9) that writes step-01/report.json and
 step-01/report.txt, both rewritten atomically on every run.
 1. SOFTWARE REPLAY, records only: the decision, the resolved follow-up, the plan checks, the engine record and
-   the tip wells, each bound by sha256 to the files it names. PASS, FAIL, or NOT DONE while a record is missing.
+   the tip wells, each bound by sha256 to the files it names (resolved.json also by its tag, which tag_of gives
+   again). PASS, FAIL, or NOT DONE while a record is missing.
 2. ACTUAL EXECUTION, from the journal and the pulled run log only: the robot, the uploads, every dispatch and how
    it closed, the run and its log. OPEN, NOT RUN, FAKE ROBOT (no verdict), NOT PULLED, FAIL, PASS (practice) or
    PASS (real).
 3. QC, from the follow-up reader intake (step-01/intake.json, measured, over step-01/FIXTURE_intake.json):
    coverage, plate and run ids, the plate metrics against QC_LIMITS, the condition bridged onto the main plate's
    scale and the main curve refitted with it. FIXTURE (no verdict), NO DATA, FAIL or PASS. PASS needs measured
-   data from a started, succeeded real run on a robot that is not the fake, and every limit held.
+   data from a started, succeeded real run on a robot that is not the fake, every record QC reads bound to the
+   others (records bound), and every limit held.
 With fixture evidence every report.txt line starts "[FIXTURE] ".
 What it is not: no robot traffic, no plan, no decision; no record but its own 2 files changes. QC_LIMITS are
 software defaults (open question 1).
@@ -137,6 +139,13 @@ def _v(x) -> str:
     return x if isinstance(x, str) else json.dumps(x)
 
 
+def _at(x, *keys):
+    """x[k1][k2]..., or None where a level is missing or no dict."""
+    for k in keys:
+        x = x.get(k) if isinstance(x, dict) else None
+    return x
+
+
 def _condition(c: dict) -> str:
     if c.get("kind") == "repeat":
         return f"repeat {c.get('well')} at {_g(c.get('final_uM'))} uM {c.get('compound')}"
@@ -172,22 +181,28 @@ def software_section(inp: dict) -> dict:
         want = [(ins.get("plan") or {}).get("sha256"), (ins.get("intake") or {}).get("sha256"),
                 (D.get("packet") or {}).get("sha256")]
         have, prompt = [_sha(inp, k) for k in ("main_plan", "main_intake", "packet")], D.get("prompt_sha256")
-        checks.append(_check("decision inputs", want == have and None not in have,
-                             f"main plan {_s(have[0])}, main intake {_s(have[1])}, packet.json {_s(have[2])} "
-                             f"(packet_sha {(D.get('packet') or {}).get('packet_sha')}) " + (
-                                 "are the bytes the decision recorded" if want == have else
-                                 f"are NOT the recorded {', '.join(map(_s, want))}")
-                             + f"; prompt {_s(prompt) if prompt else 'none (builtin policy)'}"))
+        off = [f"{n} {_s(h) if h else 'missing'} (recorded {_s(w)})" for n, h, w in zip(
+            ("main plan", "main intake", "packet.json"), have, want) if h is None or h != w]
+        checks.append(_check("decision inputs", not off, (
+            f"main plan {_s(have[0])}, main intake {_s(have[1])}, packet.json {_s(have[2])} (packet_sha "
+            f"{(D.get('packet') or {}).get('packet_sha')}) are the bytes the decision recorded" if not off else
+            f"NOT the bytes the decision recorded: {', '.join(off)}")
+            + f"; prompt {_s(prompt) if prompt else 'none (builtin policy)'}"))
     if R is None:
         todo("resolved", "step-01/resolved.json", "prepare")
     else:
-        ok = ((R.get("decision") or {}).get("sha256") == _sha(inp, "decision")
-              and (R.get("main_plan") or {}).get("sha256") == _sha(inp, "main_plan"))
+        tag, own, ptag = R.get("tag"), fp.tag_of(R), _at(P, "followup", "tag")
+        off = [msg for msg, bad in (
+            ("it names another decision.json", _at(R, "decision", "sha256") != _sha(inp, "decision")),
+            ("it names another main plan", _at(R, "main_plan", "sha256") != _sha(inp, "main_plan")),
+            (f"its fields give tag {own}, so it was edited after prepare", tag != own),
+            ("its protocol file or name lacks the tag", not fp.names_ok(R)),
+            (f"plan.json carries tag {ptag}", P is not None and ptag != tag)) if bad]
         br, tubes, t = R.get("bridge") or {}, R.get("tubes") or {}, R.get("tips") or {}
-        checks.append(_check("resolved", ok, f"tag {R.get('tag')}: {_condition(R.get('condition') or {})} beside the "
-                                             f"{_g(br.get('final_uM'))} uM bridge (main anchors "
-                                             f"{', '.join(br.get('main_anchor_wells') or []) or 'none left'})"
-                                             + ("" if ok else "; NOT bound to the decision.json and main plan")))
+        checks.append(_check("resolved", not off, f"tag {tag}: {_condition(R.get('condition') or {})} beside the "
+                                                  f"{_g(br.get('final_uM'))} uM bridge (main anchors "
+                                                  f"{', '.join(br.get('main_anchor_wells') or []) or 'none left'})"
+                                                  + (f"; NOT bound: {'; '.join(off)}" if off else "")))
         steps = [s for x in tubes.values() for s in x.get("steps") or []]
         recipe = "; ".join(f"tube {k} {_g(x.get('target_mM'))} mM: " + " then ".join(
             f"{_g(s.get('take_uL'))} + {_g(s.get('dmso_uL'))} uL DMSO" for s in x.get("steps") or [])
@@ -454,6 +469,28 @@ def refit(main_plan, main_resp, decision, chosen, y) -> dict:
     return {**out, "exclude": sorted(exclude), "after": after}
 
 
+def _unbound(inp: dict) -> list[str]:
+    """Each record QC reads that the others do not name, as a phrase naming it; [] when all are bound. The main plan
+    and intake: campaign.json and decision.json inputs; decision.json: resolved.json and plan.json; resolved.json:
+    its own tag (tag_of) and plan.json's."""
+    camp, D, R, P = inp["campaign"], *(_data(inp, k) for k in ("decision", "resolved", "plan"))
+    names = {"main_plan": f"the main plan {_at(camp, 'main', 'plan', 'file')}",
+             "main_intake": f"the main intake {_at(camp, 'main', 'intake', 'file')}",
+             **{k: f"step-01/{k}.json" for k in ("decision", "resolved", "plan")}}
+    gone = [n for k, n in names.items() if not inp.get(k)]
+    if gone:
+        return [f"{', '.join(gone)} missing"]
+    out = [f"{names['main_' + k]} is not the one campaign.json and decision.json name" for k in ("plan", "intake")
+           if not _sha(inp, "main_" + k) == _at(camp, "main", k, "sha256") == _at(D, "inputs", k, "sha256")]
+    if not _sha(inp, "decision") == _at(R, "decision", "sha256") == _at(P, "followup", "decision_sha256"):
+        out.append("step-01/decision.json is not the one resolved.json and plan.json name")
+    if R.get("tag") != fp.tag_of(R):
+        out.append(f"step-01/resolved.json was edited after prepare (its fields give tag {fp.tag_of(R)})")
+    if R.get("tag") != _at(P, "followup", "tag"):
+        out.append(f"step-01/plan.json carries tag {_at(P, 'followup', 'tag')}, resolved.json {R.get('tag')}")
+    return out
+
+
 def _limit(name: str, v, lo: str | None = None, hi: str | None = None) -> dict:
     lim = QC_LIMITS
     ok = v is not None and (lo is None or v >= lim[lo]) and (hi is None or v <= lim[hi])
@@ -463,7 +500,7 @@ def _limit(name: str, v, lo: str | None = None, hi: str | None = None) -> dict:
 
 def qc_section(inp: dict, execution: dict) -> dict:
     """Spec 4.6: NO DATA without a follow-up intake; FIXTURE (no verdict) with fixture evidence (everything still
-    shown); else PASS when every check holds, FAIL with the failed checks listed."""
+    shown); else PASS when every check holds, records bound among them, FAIL with the failed checks listed."""
     fi = inp["intake"]
     sec = {"verdict": "NO DATA", "intake": None, "limits": dict(QC_LIMITS), "metrics": None, "bridge": None,
            "refit": None, "findings": [], "checks": []}
@@ -480,13 +517,15 @@ def qc_section(inp: dict, execution: dict) -> dict:
     mids, run_id = mi.get("physical_plate_ids") or {}, (execution.get("run") or {}).get("id")
     got_id, plan_sha = (data.get("run_ids") or {}).get("assay"), _sha(inp, "plan")
     n_plan = len((P or {}).get("assay_map") or {})
-    reused = sorted({str(v) for v in ids.values()} & {str(v) for v in mids.values()})
+    reused, unbound = sorted({str(v) for v in ids.values()} & {str(v) for v in mids.values()}), _unbound(inp)
     sec["intake"] = {"file": fi["file"], "sha256": fi["sha256"], "evidence": ev["follow-up intake"],
                      "complete": data.get("complete"), "recorded": counts.get("recorded"),
                      "expected": data.get("expected_wells"), "physical_plate_ids": ids, "run_ids": data.get("run_ids"),
                      "plan_sha256": prov.get("sha256")}
     checks = sec["checks"] = [
         _check("evidence", all(v == "measured" for v in ev.values()), ", ".join(f"{k} {v}" for k, v in ev.items())),
+        _check("records bound", not unbound, "; ".join(unbound) if unbound else
+               f"every record QC reads is the one the others name (sha256, tag {_at(R, 'tag')})"),
         _check("execution", execution.get("verdict") == "PASS (real)",
                f"section 2 is {execution.get('verdict')}; a QC verdict needs PASS (real)"),
         _check("run id", bool(run_id) and got_id == run_id,

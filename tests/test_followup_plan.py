@@ -4,16 +4,20 @@ Offline and robot-free. The slow test runs the opentrons engine on a rendered fo
 """
 from __future__ import annotations
 
+import argparse
 import copy
 import hashlib
 import json
+import os
+import re
+import shlex
 
 import pytest
 
 from flexbench import followup_io as fio
 from flexbench import followup_plan as fp
 from flexbench import reader_packet, render_flex
-from flexbench.design import Compound, Config, build
+from flexbench.design import DEAD_RES_UL, Compound, Config, build
 
 SHA_PLAN, SHA_DEC = "9b1c2d3e" + "0" * 56, "77e0" + "0" * 60
 REPEAT = {"call": "handling_error", "suspect_wells": ["A10"], "exclude_wells": ["A10"],
@@ -82,8 +86,13 @@ def test_choose(main_plan):
     new = fp.choose(main_plan, {**REPEAT, "next": {"type": "new_concentration", "final_uM": 0.05070584739008618}})
     assert (new["final_uM"], new["final_uM_asked"], "well" in new) == (0.0507, 0.05070584739008618, False)
     for nxt, code in (({"type": "repeat", "well": "b5"}, "repeat_not_dose"), ({"type": "none"}, "decision_no_next"),
-                      ({"type": "new_concentration", "final_uM": 60.0}, "hand_recipe_out_of_range")):
+                      ({"type": "new_concentration", "final_uM": 60.0}, "hand_recipe_out_of_range"),
+                      ({"type": "new_concentration", "final_uM": 0.0312}, "hand_recipe_out_of_range")):
         assert refusal(fp.choose, main_plan, {**REPEAT, "next": nxt}) == code
+    for asked in (0.03125, 0.031251):       # at the hand-dilution floor, where snap() alone gives 0.0312 (round 2)
+        low = fp.choose(main_plan, {**REPEAT, "next": {"type": "new_concentration", "final_uM": asked}})
+        assert (low["final_uM"], low["final_uM_asked"], low["intermediate_mM"]) == (
+            0.0313, asked, fp.intermediate_mM(main_plan, 0.0313))
     other = copy.deepcopy(main_plan)
     other["assay_map"]["A10"]["compound"] = "test-1"
     assert refusal(fp.reference_only, other) == "not_reference_only"
@@ -113,6 +122,40 @@ def test_followup_plan_layout(main_plan, ask):
     assert [m["final_uM"] for m in col3] == [10.0] * 4 + [res["condition"]["final_uM"]] * 4
     assert [m.get("repeat_of") for m in col3] == [None] * 4 + (["A10"] * 4 if ask == "A10" else [None] * 4)
     assert "Seal the NEW assay plate" in plan["ops"][7]["text"]
+
+
+def test_cells_mix_leaves_the_trough_its_dead_volume(main_plan, monkeypatch):
+    """Round 2 PLAN-1: the mix before the first cells column draws at most (A3 load - dead) / 8 per channel, in
+    10 uL steps, with the main plan's cycles; A3 stays 1450 uL. A cap under 50 uL is not built."""
+    res, plan = resolved(main_plan)
+    cells = next(op for op in plan["ops"] if op["step"] == "cells")["transfers"]
+    main_mix = next(op for op in main_plan["ops"] if op["step"] == "cells")["transfers"][0]["mix_before"]
+    load = plan["reservoir"]["A3"]["load_uL"]
+    assert (main_mix, [t["mix_before"] for t in cells], load) == ([2, 150.0], [[2, 100.0], None, None], 1450)
+    assert load - 8 * cells[0]["mix_before"][1] >= DEAD_RES_UL
+    assert ("A3 cells in stimulation buffer: 1450 uL; the robot mixes 2 x 100 uL before the first column, capped so "
+            "the trough keeps its 600 uL\n") in fp.deck_sheet(res, plan, "camp")
+    monkeypatch.setattr(fp, "DEAD_RES_UL", 1100.0)      # (1450 - 1100) / 8 = 43.75 uL: under 50
+    assert refusal(fp.followup_plan, main_plan, fp.choose(main_plan, REPEAT), 10.0) == "not_built"
+
+
+def test_pause_texts_unseal_and_resume(main_plan):
+    """Round 2 PLAN-2: the robot pipettes into the assay plate after the stimulate pause, so the seal comes off
+    first; the detect pause says to resume, so the run ends succeeded. design.py's texts stay as they are."""
+    res, plan = resolved(main_plan)
+    stim, det = (next(op["text"] for op in plan["ops"] if op["step"] == s) for s in ("stimulate", "detect"))
+    assert stim.startswith("Seal the NEW assay plate, incubate 60 min at 37 C") and "Return it to" not in stim
+    assert stim.endswith(". Remove the seal, return it to B2 in the same orientation, then resume.")
+    assert det.startswith("Lid or seal, 60 min") and det.endswith(". Then resume, so the run ends succeeded.")
+    assert ("4. At the stimulate pause: seal the NEW assay plate, 60 min at 37 C, remove the seal, return it to B2 in "
+            "the same orientation, resume.\n") in fp.deck_sheet(res, plan, "camp")
+    other, texts = copy.deepcopy(main_plan), {"stimulate": "Seal the assay plate, 60 min at 37 C.",
+                                              "detect": "Read both plates, then resume."}
+    for op in (op for op in other["ops"] if op["op"] == "pause"):
+        op["text"] = texts[op["step"]]
+    plan = fp.followup_plan(other, fp.choose(other, REPEAT), 10.0)
+    assert [op["text"] for op in plan["ops"] if op["op"] == "pause"] == [
+        "Seal the NEW assay plate, 60 min at 37 C. Remove the seal before you resume.", texts["detect"]]
 
 
 def test_resolve_tips_modes(main_plan):
@@ -171,6 +214,9 @@ def test_tips_used_from_log(main_plan):
 def test_patch_tip_start(main_plan):
     res, plan = resolved(main_plan)
     tag, text = res["tag"], fp.render_followup(plan, res)
+    assert text.count(PATCHED) == 1 and EXEC not in text and text.count("\nTIP_START = ") == 1     # round 2 PLAN-9
+    assert text.count('\nTIP_START = {"t1000": 1, "t200": 1, "t50": 4}\nOPS = json.loads(') == 1
+    assert fp.expected_picks(plan) == PICKS         # spec 6.3: the repeat of A10 with plan starts 4/1/1
     tip_lines = "".join(ln for ln in text.splitlines(keepends=True) if ln.startswith("# Tips: "))
     assert tip_lines.startswith("# Tips: t50 rack in A2, first full column 5 (columns 1-4 empty)\n")
     undone = (text.replace(PATCHED, EXEC).replace('TIP_START = {"t1000": 1, "t200": 1, "t50": 4}\n', "")
@@ -186,10 +232,20 @@ def test_patch_tip_start(main_plan):
     assert 'TIP_START = {"t1000": 0, "t200": 0, "t50": 0}\n' in fp.render_followup(fplan, fres)
 
 
-def test_resolve_record(main_plan):
+def test_resolve_record(main_plan, monkeypatch):
     res, plan = resolved(main_plan)
     body = {k: v for k, v in res.items() if k not in ("tag", "protocol_file", "protocol_name")}
     assert res["tag"] == "fu01-" + fio.sha256_obj(body)[:8] and list(res)[:3] == ["schema", "step", "tag"]
+    assert fp.tag_of(res) == res["tag"] and fp.names_ok(res)       # round 2 PLAN-8
+    for edit in ({"tips": {**res["tips"], "mode": "fresh"}}, {"tag": "fu01-00000000"}):
+        assert fp.tag_of({**res, **edit}) != {**res, **edit}["tag"], edit
+    for edit in ({"protocol_file": "other.py"}, {"protocol_name": "flexbench ip1 96-well follow-up"}, {"tag": None},
+                 {"protocol_file": res["protocol_file"].replace(res["tag"], "fu01-00000000")}):
+        assert not fp.names_ok({**res, **edit}), edit
+    with monkeypatch.context() as m:        # resolve makes its tag with tag_of, so the two cannot drift
+        m.setattr(fp, "tag_of", lambda r: "fu01-00000000")
+        forced = resolved(main_plan)[0]
+    assert forced["tag"] == "fu01-00000000" and forced["protocol_file"].endswith("_fu01-00000000.py")
     assert resolved(main_plan) == (res, plan)
     fresh = resolved(main_plan, "fresh")[0]
     assert fresh["tag"] != res["tag"] and fresh["protocol_file"] == f"followup_ip1_96_p1000_{fresh['tag']}.py"
@@ -214,16 +270,36 @@ def test_deck_sheet(main_plan, tmp_path):
     res, plan = resolved(main_plan)
     text = fp.deck_sheet(res, plan, tmp_path / "camp")
     sha12 = hashlib.sha256(fp.render_followup(plan, res).encode()).hexdigest()[:12]
+    every = ("  Every run of this protocol, practice or real, takes {} of the rack in {}: before each run put a rack "
+             "there whose {} {} full.\n")
     for want in ("NEW assay plate", "RESUME", "not verified on hardware", "20 uL master 10 mM + 80 uL DMSO",
                  "7 uL master 10 mM + 98 uL DMSO", "this run does not load): A1, B1", f"--operator-ok {sha12}",
                  "t50 rack in A2 (partly used, first full column 5):\n", "--mode practice ",
-                 "          .  .  .  .  U  U  U  U  U  U  o  o      . empty   U this run   o left full\n"):
+                 "          .  .  .  .  U  U  U  U  U  U  o  o      . empty   U this run   o left full\n",
+                 every.format("columns 5-10", "A2", "columns 5-10", "are"),       # round 2 PLAN-3, per rack
+                 every.format("columns 2-4", "C1", "columns 2-4", "are"),
+                 every.format("column 2", "C3", "column 2", "is"),
+                 "  A real run needs tips mode fresh or operator, set by prepare before the first upload; once a step "
+                 "has an upload it is frozen, so use a new campaign folder.\n"):
         assert want in text, want
     assert text.isascii() and all(ln.startswith("[FIXTURE] ") for ln in text.splitlines())
+    assert "A real run uses fresh racks" not in text and "WARNING" not in text
+    assert "--operator-ok 0123456789ab --note " in fp.deck_sheet(res, plan, tmp_path, operator_ok="0123456789ab")
     mres, mplan = resolved(main_plan, "fresh", evidence="measured")
     measured = fp.deck_sheet(mres, mplan, tmp_path)
     assert "FIXTURE" not in measured and "not verified" not in measured and measured.isascii()
     assert "NEW full rack, first column 1" in measured and "this run does not load): A2, C1" in measured
+    assert every.format("columns 1-6", "A1", "columns 1-6", "are") in measured and "--expect-mount <left or right>" in (
+        measured) and "--mode <practice or real> " in measured
+    lone = fp.deck_sheet(*resolved(main_plan, "fresh", evidence="measured", decision={       # round 2 PLAN-5
+        **REPEAT, "suspect_wells": ["A10", "A11"], "exclude_wells": ["A10", "E11"]}), tmp_path).splitlines()
+    warn = ("  WARNING: no clean main anchor at 10 uM is left, so QC cannot bridge this follow-up to the main plate: "
+            "practice only")
+    assert lone.index("1. Decision") < lone.index(warn) < lone.index("2. Hand steps before the run (mix after every "
+                                                                     "hand step)")
+    assert "5. Run steps (mode: practice only: no clean main anchor at 10 uM)" in lone
+    modes = [ln.split("--mode ")[1].split()[0] for ln in lone if "--mode " in ln]
+    assert modes == ["practice", "practice"] and not any("--expect-mount" in ln for ln in lone)
     for sheet in (text, measured):      # what goes down: white plates (the load name fits clear ones), 1 percent DMSO
         lines = sheet.splitlines()
         for plate in res["destination"].values():
@@ -236,6 +312,68 @@ def test_deck_sheet(main_plan, tmp_path):
                             tmp_path)
     assert all(ln.startswith("[FIXTURE] ") for ln in wrapped.splitlines()), wrapped
     assert "[FIXTURE]   why: Series disagree. / Repeat A10.\n" in wrapped
+
+
+FILL = {"<robot IP>": "127.0.0.1", "<run id>": "run-0001", "<LPC run id>": "lpc-0001", "<practice or real>": "real",
+        "<first 8+ characters of the run id>": "run-0001", "<what you checked, in your own words>": "deck matches it",
+        "<NEW id>": "PLATE-1", "<reconciled run id>": "run-0001", "<left or right>": "left", "<mm>": "1.5"}
+
+
+def test_deck_sheet_commands_parse(main_plan, tmp_path, monkeypatch):
+    """Round 2 PLAN-4: every command the sheet prints, its placeholders filled in, passes the real parser of its
+    module (parse only: nothing runs), and step 2 names the runtime parameters as render_flex shows them in the App."""
+    from flexbench import __main__ as cli
+    from flexbench import followup_report, followup_run
+
+    class Parsed(Exception):
+        pass
+
+    parse = argparse.ArgumentParser.parse_args
+
+    def parsed(self, args=None, namespace=None):
+        raise Parsed(parse(self, args, namespace))
+
+    monkeypatch.setattr(argparse.ArgumentParser, "parse_args", parsed)
+    mains = {"flexbench": cli.main, "flexbench.followup_run": followup_run.main,
+             "flexbench.reader_packet": reader_packet.main, "flexbench.followup_report": followup_report.main}
+
+    def check(cmd: str) -> tuple:
+        argv = shlex.split(cmd)
+        assert argv[:2] == ["python", "-m"] and "<" not in cmd, cmd
+        with pytest.raises(Parsed) as e:
+            mains[argv[2]](argv[3:])
+        a = e.value.args[0]
+        return (argv[2], getattr(a, "robot_cmd", None) or getattr(a, "cmd", None)), a
+
+    app = dict(re.findall(r'variable_name="(\w+)", display_name="([^"]+)"', render_flex.EXECUTOR))
+    want = (f"Set the run's parameters to the main run's before the check: {app['mount']} the same, {app['dry_run']} "
+            f"off, {app['lift_mm']} the same; a real dispatch refuses other values.")
+    run, robot = "flexbench.followup_run", "flexbench"
+    for res, plan in (resolved(main_plan), resolved(main_plan, "fresh", evidence="measured")):
+        text = fp.deck_sheet(res, plan, tmp_path / "camp dir")
+        for k, v in FILL.items():
+            text = text.replace(k, v)
+        cmds = re.findall(r"python -m .+?(?= \(| lists | shows |$)", text, re.M)
+        assert len(cmds) == text.count("python -m") == 11 and want in text
+        got = dict(map(check, cmds))
+        assert set(got) == {*((run, c) for c in ("upload", "dispatch", "status", "reconcile", "pull")),
+                            *((robot, c) for c in ("stop", "status", "watch")),
+                            ("flexbench.reader_packet", None), ("flexbench.followup_report", None)}
+        stop, now = got[robot, "stop"], got[robot, "status"]
+        assert (stop.run, stop.go, stop.host, now.host) == ("run-0001", True, "127.0.0.1", "127.0.0.1")
+        real = check(next(c for c in cmds if " dispatch " in c) + " --expect-mount left --expect-lift-mm 1.5")[1]
+        mode = "practice" if res["evidence"] == "fixture" else "real"           # step 3's real-mode note, filled in
+        assert (real.mode, real.go, real.expect_mount, real.expect_lift_mm) == (mode, True, "left", 1.5)
+    assert app == {"mount": "Pipette mount", "dry_run": "Skip pauses", "lift_mm": "Raise heights (mm)"}
+
+
+def test_deck_sheet_interrupt_steps_follow_reconcile(main_plan, tmp_path):
+    """Round 2 integration (RUN-1, RUN-2): the sheet's OPEN line holds for every outcome status reports, and it
+    offers --confirm-none only as reconcile does (reconcile refuses it once robot start reported a run)."""
+    text = fp.deck_sheet(*resolved(main_plan), tmp_path / "camp")
+    assert " (OPEN: a dispatch is not reconciled yet; upload, dispatch and pull refuse until it is).\n" in text
+    assert " (or --confirm-none in its place, only when reconcile offers it).\n" in text
+    assert "outcome is unknown" not in text and "shows no new run" not in text
 
 
 def test_io_records_and_journal(tmp_path, capsys):
@@ -251,6 +389,12 @@ def test_io_records_and_journal(tmp_path, capsys):
                              (fio.load_campaign, (tmp_path,), "bad_campaign"),
                              (fio.reads_of, ({"complete": False},), "intake_incomplete")):
         assert refusal(call, *args) == code
+    for name, text in (("nan.json", '{"a": NaN}'), ("inf.json", '{"a": [1, Infinity]}'),
+                       ("minus.json", '{"a": {"b": -Infinity}}')):      # round 2 IO-2: never written (allow_nan=False)
+        (tmp_path / name).write_text(text)
+        with pytest.raises(fio.Refusal) as e:
+            fio.read_json(tmp_path / name)
+        assert e.value.code == "bad_json" and str(tmp_path / name) in e.value.msg, e.value.msg
     assert fio.write_replace(p, "text\n") == fio.sha256_file(p) and not (tmp_path / "rec.json.part").exists()
     assert fio.refused(fio.Refusal("exists", "x.")) == 2 and capsys.readouterr().out == "REFUSED [exists]: x.\n"
     wells = [{"plan_key": "A2", "status": "recorded", "observations": [{"counts": {"620": 1, "665": 2}}]},
@@ -293,6 +437,76 @@ def test_io_records_and_journal(tmp_path, capsys):
     assert (fio.labeled("x", "fixture"), fio.labeled("x", "measured")) == ("[FIXTURE] x", "x")
     assert fio.labeled("why: a.\nb.\r\n", "fixture") == "[FIXTURE] why: a. / b."     # free text: one labeled line
     assert (fio.labeled("e\n\nf", "measured"), fio.labeled("", "fixture")) == ("e / f", "[FIXTURE] ")
+
+
+def test_every_fsync_is_a_full_fsync_on_macos(tmp_path, monkeypatch):
+    """Round 2 IO-1: on macOS each fsync of followup_io (write_once, write_replace, journal_append and their
+    folders) is followed by F_FULLFSYNC on the same fd, which flushes the drive's cache; an OSError from it is
+    ignored. Run on any system: the platform and fcntl are stand-ins here."""
+    calls, fail = [], []
+
+    class Fcntl:
+        F_FULLFSYNC = 51
+
+        @staticmethod
+        def fcntl(fd, op):
+            calls.append(("full", fd, op))
+            if fail:
+                raise OSError("F_FULLFSYNC is not supported here")
+
+    fsync = os.fsync
+    monkeypatch.setattr(fio, "_DARWIN", True, raising=False)
+    monkeypatch.setattr(fio, "fcntl", Fcntl, raising=False)
+    monkeypatch.setattr(os, "fsync", lambda fd: (calls.append(("fsync", fd)), fsync(fd))[1])
+    s = tmp_path / "step-01"
+    fio.write_once(tmp_path / "a.json", {"a": 1})
+    fio.write_replace(tmp_path / "b.txt", "b\n")
+    fio.journal_append(s, "upload_sent", mode="practice")      # a new journal: the file, then its folder
+    fio.journal_append(s, "upload_returned", rc=0)
+    fds = [c[1] for c in calls if c[0] == "fsync"]
+    assert len(fds) == 7 and calls == [c for fd in fds for c in (("fsync", fd), ("full", fd, 51))], calls
+    fail.append(True)
+    assert fio.write_replace(tmp_path / "c.txt", "c\n") == fio.sha256_file(tmp_path / "c.txt")
+    assert fio.journal_append(s, "start_sent", dispatch_id="d1")["seq"] == 3 and fio.journal_read(s)[1] == 0
+
+
+def test_journal_rows_are_only_what_journal_append_writes(tmp_path):
+    """Round 2 IO-3: a line is a row only with schema, seq (an int, its line number counting every line), a
+    non-empty at and a known event. A hand-typed row, a deleted or moved row and a blank line are unreadable (robot
+    commands then refuse journal_damaged, prepare frozen); journal_append after a torn line still reads back."""
+    s = tmp_path / "step-01"
+    for event in ("upload_sent", "upload_returned", "start_sent"):
+        fio.journal_append(s, event, dispatch_id="d1")
+    path = s / fio.JOURNAL
+    good = path.read_bytes()
+    one, two, three = good.splitlines(keepends=True)
+    row = json.loads(one)
+
+    def read(data: bytes) -> tuple[list, int]:
+        path.write_bytes(data)
+        rows, bad = fio.journal_read(s)
+        return [r.get("seq") for r in rows], bad
+
+    assert read(good) == ([1, 2, 3], 0) and read(b"") == ([], 0)
+    hand = b'{"event": "reconciled", "dispatch_id": "d1", "run_id": null}\n'     # typed by hand: no schema, seq, at
+    assert read(good + hand) == ([1, 2, 3], 1) and fio.journal_state(fio.journal_read(s)[0])["open"]
+    assert read(one + three) == ([1], 1) and read(one + three + two) == ([1], 2)     # deleted, then moved
+    assert read(one + b"\n" + two + three) == ([1], 3)                              # a blank line is a line
+    nan = one.replace(b'"event"', b'"rc": NaN, "event"')
+    twice = one.replace(b'"event"', b'"seq": 1, "event"')
+    assert nan != one != twice and read(nan) == ([], 1) and read(twice) == ([], 1)
+    for edit in ({"seq": True}, {"seq": 1.0}, {"seq": "1"}, {"seq": 2}, {"at": ""}, {"at": None}, {"schema": "x/1"},
+                 {"event": "played"}):
+        assert read(json.dumps({**row, **edit}).encode() + b"\n") == ([], 1), edit
+    for key in ("schema", "seq", "at", "event"):
+        assert read(json.dumps({k: v for k, v in row.items() if k != key}).encode() + b"\n") == ([], 1), key
+    read(good + b'{"schema": "flexbench.followup_journal/1", "seq": 4, "ev')        # a torn last line
+    new = fio.journal_append(s, "start_returned", dispatch_id="d1", rc=0)
+    rows, bad = fio.journal_read(s)
+    assert (new["seq"], bad, rows[-1], len(path.read_bytes().splitlines())) == (5, 1, new, 5)
+    read(good + hand)
+    assert fio.journal_append(s, "reconciled", dispatch_id="d1", run_id=None)["seq"] == 5
+    assert [r["seq"] for r in fio.journal_read(s)[0]] == [1, 2, 3, 5]
 
 
 @pytest.mark.slow

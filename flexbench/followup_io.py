@@ -2,14 +2,16 @@
 
 What it is: the I/O layer every follow-up module shares. Write-once records: open("x"), fsync, never rewritten.
 Regenerable files: path.part, fsync, os.replace. The journal step-NN/dispatch.jsonl: one fsynced JSON line per
-event, never rewritten. A FIXTURE marker anywhere in a record makes its evidence "fixture".
+event, never rewritten. Every fsync is _sync: on macOS also F_FULLFSYNC, as fsync alone leaves the data in the
+drive's cache there. A FIXTURE marker anywhere in a record makes its evidence "fixture".
 What it is not: no planning, robot traffic or commands. Importing it has no side effects (bench is imported
 inside step_lock only).
 
 Interface (spec 4.1; nothing else here is public):
   SCHEMAS, FIXTURE_NOTE, FAKE_MARK, PURPOSES, JOURNAL, EVENTS, TIP_MODES, REAL_TIP_MODES
   Refusal(code, msg) with .code and .msg; refused(e) prints "REFUSED [code]: msg" and returns 2; now()
-  sha256_file(path) (Refusal missing); sha256_obj(obj); read_json(path) (Refusal missing, bad_json)
+  sha256_file(path) (Refusal missing); sha256_obj(obj); read_json(path) (Refusal missing, bad_json: also a
+    duplicate key, NaN or Infinity)
   write_once(path, obj) -> sha256 (Refusal exists); write_replace(path, obj) -> sha256. A dict or list is
     written as JSON with indent 1 plus a newline, str and bytes as they are; parent folders are made.
   step_dir(root, n); load_campaign(root) (Refusal bad_campaign); reads_of(intake) (Refusal intake_incomplete)
@@ -17,8 +19,9 @@ Interface (spec 4.1; nothing else here is public):
     -> one line (its own line breaks become " / ")
   step_lock(sdir) -> bench.RunLock on sdir/run.lock (callers map bench.RunLocked to Refusal locked)
   journal_append(sdir, event, **fields) -> row (seq = line number; ValueError for an unknown event);
-    journal_read(sdir) -> (rows, n_unreadable); journal_state(rows) -> {frozen, upload, open, runs,
-    known_runs, spent, pulled}
+    journal_read(sdir) -> (rows, n_unreadable): a line is a row only as journal_append writes it (a JSON object,
+    schema SCHEMAS["journal"], seq an int equal to its line number, counting every line, at a non-empty str, a
+    known event); journal_state(rows) -> {frozen, upload, open, runs, known_runs, spent, pulled}
 """
 from __future__ import annotations
 
@@ -27,6 +30,12 @@ import hashlib
 import json
 import os
 import pathlib
+import sys
+
+try:
+    import fcntl
+except ImportError:                 # Windows: no fcntl, and no F_FULLFSYNC to ask for
+    fcntl = None
 
 SCHEMAS = {n: f"flexbench.followup_{n}/1" for n in ("campaign", "fixture", "decision", "resolved", "journal", "report")}
 SCHEMAS["engine"] = "flexbench.followup_engine_check/1"
@@ -39,6 +48,7 @@ TIP_MODES = ("fresh", "operator", "run_log", "plan")
 REAL_TIP_MODES = ("fresh", "operator")
 _NS = "Nothing was sent to the robot."
 _IDS = ("physical_plate_ids", "run_ids")
+_DARWIN = sys.platform == "darwin"
 
 
 class Refusal(Exception):
@@ -81,11 +91,20 @@ def _unique(pairs: list) -> dict:
     return out
 
 
+def _constant(name: str):
+    raise ValueError(f"{name} is not a JSON number")
+
+
+def _loads(data: bytes):
+    """json.loads as the records are written (allow_nan=False): a duplicate key, NaN or Infinity is a ValueError."""
+    return json.loads(data, object_pairs_hook=_unique, parse_constant=_constant)
+
+
 def read_json(path) -> dict:
     path = pathlib.Path(path)
     try:
-        obj = json.loads(_read(path), object_pairs_hook=_unique)
-    except ValueError as e:         # a decode error, bad UTF-8 or a duplicate key
+        obj = _loads(_read(path))
+    except (ValueError, RecursionError) as e:   # a decode error, bad UTF-8, a duplicate key, NaN or Infinity
         raise Refusal("bad_json", f"{path} is not one clean JSON object ({e}). {_NS}") from None
     if not isinstance(obj, dict):
         raise Refusal("bad_json", f"{path} holds a JSON {type(obj).__name__}, not an object. {_NS}")
@@ -98,11 +117,21 @@ def _bytes(obj) -> bytes:
     return (obj if isinstance(obj, str) else json.dumps(obj, indent=1, allow_nan=False) + "\n").encode("utf-8")
 
 
+def _sync(fd: int) -> None:
+    """os.fsync, then on macOS F_FULLFSYNC, which also flushes the drive's cache (an OSError from it is ignored)."""
+    os.fsync(fd)
+    if _DARWIN:
+        try:
+            fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
+        except OSError:
+            pass
+
+
 def _fsync_dir(folder: pathlib.Path) -> None:
     try:                            # makes a new directory entry durable; some systems cannot open a folder
         fd = os.open(folder, os.O_RDONLY)
         try:
-            os.fsync(fd)
+            _sync(fd)
         finally:
             os.close(fd)
     except OSError:
@@ -120,7 +149,7 @@ def write_once(path, obj) -> str:
         with f:
             f.write(data)
             f.flush()
-            os.fsync(f.fileno())
+            _sync(f.fileno())
     except BaseException:
         path.unlink(missing_ok=True)                # a torn record would block every retry as "exists"
         raise
@@ -135,7 +164,7 @@ def write_replace(path, obj) -> str:
     with open(part, "wb") as f:
         f.write(data)
         f.flush()
-        os.fsync(f.fileno())
+        _sync(f.fileno())
     os.replace(part, path)
     _fsync_dir(path.parent)
     return hashlib.sha256(data).hexdigest()
@@ -202,23 +231,29 @@ def step_lock(sdir):
     return bench.RunLock(pathlib.Path(sdir) / JOURNAL)
 
 
+def _journal_row(raw: bytes, n: int) -> dict | None:
+    """Line n (1-based) as a row only if journal_append could have written it there; else None."""
+    try:
+        row = _loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    ok = (isinstance(row, dict) and row.get("schema") == SCHEMAS["journal"] and type(row.get("seq")) is int
+          and row["seq"] == n and isinstance(row.get("at"), str) and row["at"] != "" and row.get("event") in EVENTS)
+    return row if ok else None
+
+
 def journal_read(sdir) -> tuple[list[dict], int]:
+    """(rows, unreadable lines). Every line counts, a blank one too, the way journal_append numbers seq; a torn
+    write, a hand-typed row and a deleted or reordered row (seq off its line) are unreadable."""
     try:
         data = (pathlib.Path(sdir) / JOURNAL).read_bytes()
     except FileNotFoundError:
         return [], 0
-    rows, bad = [], 0
-    for raw in filter(bytes.strip, data.split(b"\n")):
-        try:
-            row = json.loads(raw)
-        except ValueError:
-            row = None
-        if (isinstance(row, dict) and row.get("event") in EVENTS
-                and row.get("schema", SCHEMAS["journal"]) == SCHEMAS["journal"]):
-            rows.append(row)
-        else:
-            bad += 1                # a torn write or a hand edit
-    return rows, bad
+    lines = data.split(b"\n")
+    if lines[-1] == b"":            # the end of the last line, not a line
+        lines.pop()
+    rows = [r for r in (_journal_row(raw, n) for n, raw in enumerate(lines, start=1)) if r is not None]
+    return rows, len(lines) - len(rows)
 
 
 def journal_append(sdir, event: str, **fields) -> dict:
@@ -241,7 +276,7 @@ def journal_append(sdir, event: str, **fields) -> dict:
             if os.read(fd, 1) != b"\n":
                 line = b"\n" + line             # ends a torn last line first, so this row is a line of its own
         os.write(fd, line)                      # O_APPEND: at the end, wherever the read left the offset
-        os.fsync(fd)
+        _sync(fd)
     finally:
         os.close(fd)
     if created:

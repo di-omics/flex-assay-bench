@@ -21,12 +21,14 @@ Interface (spec 4.2; underscore names are private; every Refusal ends "Nothing w
   followup_plan(main, chosen, bridge_uM) -> plan with finalize's own tip racks
   resolve(main, decision_rec, tips_mode, *, main_plan_sha256, decision_sha256, starts=None, main_doc=None,
     master_uL=None) -> (resolved, plan); the plan then carries the resolved racks, tip_start and followup
+  tag_of(resolved) -> "fu01-" + sha256_obj(the record minus tag, protocol_file, protocol_name)[:8], as resolve
+    makes it; names_ok(resolved) -> protocol_file "followup_..._<tag>.py" and protocol_name holding the tag
   patch_tip_start(text, tip_start, tip_lines) -> text; render_followup(plan, resolved) -> protocol text
   expected_picks(plan), engine_picks(analysis) -> [[slot, well], ...]
   engine_record(protocol_path, plan_path, analysis_out=None) -> the engine_check record (ok False, not an
     exception, when opentrons cannot analyze the file)
-  deck_sheet(resolved, plan, campaign_dir) -> text; its operator OK code is sha256(render_followup(...))[:12],
-    so write the protocol from render_followup(plan, resolved) unchanged
+  deck_sheet(resolved, plan, campaign_dir, operator_ok=None) -> text; operator_ok is the code of the protocol
+    bytes written (prepare passes sha256[:12]); without it, sha256(render_followup(plan, resolved))[:12]
 """
 from __future__ import annotations
 
@@ -68,18 +70,28 @@ _RES = {"buffer": 1, "diluent": 2, "cells": 3, "acceptor": 4, "donor": 5, "ldb":
 _LW = ("pcr96", "deep96", "res12", "plate96", "plate96s")       # the labware the protocol loads, in its order
 _SIZES = ("t50", "t200", "t1000")
 _STEP1_LEFT_UL = 10.0                                           # a step-1 tube keeps this much after step 2
+_CHANNELS = 8                                                   # the 8-channel pipette draws on one trough at once
+_MIX_STEP_UL, _MIX_MIN_UL = 10.0, 50.0                          # the capped cells mix: 10 uL steps, 50 uL or more
+_NAMED = ("tag", "protocol_file", "protocol_name")              # what the tag names, so outside its hash
 _EXEC_ANCHOR = "    used = {t: 0 for t in tip_cols}\n"
 _EXEC_PATCHED = "    used = {t: TIP_START.get(t, 0) for t in tip_cols}\n"
 _OPS_ANCHOR = "OPS = json.loads("
 _TIPS_ANCHOR = "# Tips: full racks; the protocol takes tips from column 1 of each rack onward.\n"
 _LPC_NOTE = ("Labware Position Check on a partly used rack is not verified on hardware: the App's check may reach "
              "for column 1, which is empty.", "Do the first run with partly used racks in practice mode.",
-             "A real run uses fresh racks (prepare --tips fresh, the default) or start columns you name at the deck "
-             "(--tips operator --tip-start ...).", "Partly used racks serve one run: a practice run takes tips too.")
+             "A real run needs tips mode fresh or operator, set by prepare before the first upload; once a step has an "
+             "upload it is frozen, so use a new campaign folder.",
+             "Partly used racks serve one run: a practice run takes tips too.")
 
 
 def snap(x: float) -> float:
     return float(f"{x:.3g}")
+
+
+def _snap_up(x: float) -> float:
+    """The smallest 3-significant-figure value at or above x > 0 (0.03125 -> 0.0313)."""
+    step = 10.0 ** (math.floor(math.log10(x)) - 2)
+    return snap(math.ceil(x / step - 1e-9) * step)
 
 
 def _g(x: float) -> str:
@@ -139,10 +151,15 @@ def _best_step(c0: float, target: float, source: str, max_take: float | None = N
             "error": round(err, 6) + 0.0}
 
 
+def _floor_mM(master_mM: float) -> float:
+    """The weakest intermediate 2 hand steps make: master / 1600 (1:40, then 5 uL into 200 uL)."""
+    return master_mM * STEP1[-1][0] / sum(STEP1[-1]) * MIN_TAKE_UL / TOTAL_UL[1]
+
+
 def hand_recipe(master_mM: float, target_mM: float) -> list[dict]:
     """Hand dilution of the master stock in DMSO into a tube (spec 4.2): one step within MAX_ERR, else step 1 the
     first of STEP1 whose step 2 lands within MAX_ERR and leaves 10 uL in the step-1 tube."""
-    floor_mM = master_mM * STEP1[-1][0] / sum(STEP1[-1]) * MIN_TAKE_UL / TOTAL_UL[1]     # master / 1600
+    floor_mM = _floor_mM(master_mM)
     if not (math.isfinite(target_mM) and floor_mM * (1 - 1e-9) <= target_mM <= master_mM * (1 + 1e-9)):
         raise Refusal("hand_recipe_out_of_range", f"a {_g(target_mM)} mM intermediate is outside what 1 or 2 hand "
                                                   f"dilutions of the {_g(master_mM)} mM master make ({_g(floor_mM)} to "
@@ -162,7 +179,8 @@ def hand_recipe(master_mM: float, target_mM: float) -> list[dict]:
 
 
 def choose(main: dict, decision: dict) -> dict:
-    """The condition the follow-up tests, from a validate_decision() decision."""
+    """The condition the follow-up tests, from a validate_decision() decision. A new concentration is snapped to 3
+    significant figures, upward when snapping alone would put it under the hand-dilution floor and the ask is not."""
     ref = reference_only(main)
     nxt = decision.get("next") or {}
     if nxt.get("type") == "repeat":
@@ -176,7 +194,14 @@ def choose(main: dict, decision: dict) -> dict:
                   "final_uM_asked": m["final_uM"]}
     elif nxt.get("type") == "new_concentration":
         asked = float(nxt["final_uM"])
-        chosen = {"kind": "new_concentration", "compound": ref, "final_uM": snap(asked), "final_uM_asked": asked}
+        final = snap(asked)
+        try:
+            low = _floor_mM(_master_mM(main, ref)) * (1 - 1e-9)
+        except Refusal:
+            low = 0.0               # no master stock: hand_recipe below refuses it, as before
+        if intermediate_mM(main, final) < low <= intermediate_mM(main, asked):     # snapped under the floor
+            final = _snap_up(asked)
+        chosen = {"kind": "new_concentration", "compound": ref, "final_uM": final, "final_uM_asked": asked}
     else:
         raise Refusal("decision_no_next", f"the decision asks for no extra experiment (next {nxt.get('type')!r}). "
                                           f"{_NS}")
@@ -280,6 +305,27 @@ def _main_op(main: dict, step: str, src: str | None = None) -> dict:
                 if op["step"] == step and (src is None or op["transfers"][0]["src"]["lw"] == src))
 
 
+def _cells_first(plan: dict) -> dict:
+    return next(op for op in plan["ops"] if op["step"] == "cells")["transfers"][0]     # the stroke that mixes
+
+
+def _cap_cells_mix(plan: dict) -> None:
+    """The cells mix before the first column leaves the trough its dead volume: per channel at most the largest
+    multiple of 10 uL not above (A3 load - DEAD_RES_UL) / 8, with the main plan's cycles. The A3 load is the one
+    finalize gives (a mix draws nothing from it)."""
+    tr = _cells_first(plan)
+    if not tr.get("mix_before"):
+        return
+    load = finalize(copy.deepcopy(plan))["reservoir"][f"A{_RES['cells']}"]["load_uL"]
+    cap = math.floor((load - DEAD_RES_UL) / _CHANNELS / _MIX_STEP_UL + 1e-9) * _MIX_STEP_UL
+    if cap < _MIX_MIN_UL:
+        raise Refusal("not_built", f"the cells trough A{_RES['cells']} holds {_g(load)} uL, so a mix that leaves its "
+                                   f"{_g(DEAD_RES_UL)} uL is {_g(cap)} uL per channel: the follow-up is built for a "
+                                   f"cells mix of {_g(_MIX_MIN_UL)} uL or more. {_NS}")
+    cycles, vol = tr["mix_before"]
+    tr["mix_before"] = [cycles, min(float(vol), cap)]
+
+
 def followup_plan(main: dict, chosen: dict, bridge_uM: float) -> dict:
     """The plan of spec 6.1 and 6.2, finalized; its tip racks are finalize's own until resolve() swaps them."""
     ref, d, v, rows8 = reference_only(main), main["dilution"], main["volumes_uL"], L.ROWS[:8]
@@ -317,10 +363,12 @@ def followup_plan(main: dict, chosen: dict, bridge_uM: float) -> dict:
              tips=std["tips"], note="Std0..Std7 down rows A-H in duplicate, made by hand from the kit's standards")
     ob.group("standards", [xfer(("res12", _RES["buffer"]), ("plate96s", STD_NEG_COL), neg_v, note="buffer only")],
              tips=neg["tips"], note="buffer only: the standard curve's negative control")
-    stim = _main_op(main, "stimulate")
+    stim = _main_op(main, "stimulate")      # the robot pipettes into the plate next: the seal comes off first
     text = stim["text"].replace("Seal the assay plate", "Seal the NEW assay plate")
-    ob.pause("stimulate", text if text != stim["text"] else "NEW assay plate. " + text, stim.get("minutes"),
-             stim.get("where", ""), day=stim.get("day", 1))
+    text = text if text != stim["text"] else "NEW assay plate. " + text
+    text = (text.replace("Return it to", "Remove the seal, return it to") if "Return it to" in text
+            else text + " Remove the seal before you resume.")
+    ob.pause("stimulate", text, stim.get("minutes"), stim.get("where", ""), day=stim.get("day", 1))
 
     def reagent(key: str, vol: float, targets: list, note: str) -> None:
         ob.group("detection", [xfer(("res12", _RES[key]), t, vol, note=note,
@@ -334,8 +382,9 @@ def followup_plan(main: dict, chosen: dict, bridge_uM: float) -> dict:
             "negative controls: Lysis & Detection Buffer instead of acceptor")
     reagent("donor", v["donor"], [(("plate96", c), after + acc) for c in cols]
             + [(("plate96s", c), b + acc) for c, b in std_before], "donor cryptate to every well")
-    det = _main_op(main, "detect")
-    ob.pause("detect", det["text"], det.get("minutes"), det.get("where", ""), day=det.get("day", 1))
+    det = _main_op(main, "detect")          # resumed, the run ends succeeded (P7)
+    text = det["text"] if "resume" in det["text"].lower() else det["text"] + " Then resume, so the run ends succeeded."
+    ob.pause("detect", text, det.get("minutes"), det.get("where", ""), day=det.get("day", 1))
 
     am = {f"{r}{COLS['vehicle']}": {"kind": "vehicle", "compound": "vehicle", "role": "vehicle", "final_uM": 0.0,
                                     "group": "vehicle"} for r in rows8}
@@ -352,6 +401,7 @@ def followup_plan(main: dict, chosen: dict, bridge_uM: float) -> dict:
                for c in STD_COLS for r in rows8})
     am.update({f"standards:{r}{STD_NEG_COL}": {"kind": "std_neg_control", "compound": "buffer"} for r in rows8})
     plan.update(assay_map=am, reservoir={}, ops=ob.ops)
+    _cap_cells_mix(plan)
     finalize(plan)
     bad = [f"{c['name']} ({c['detail']})" for c in plan["checks"] if not c["ok"] and c.get("level", "fail") == "fail"]
     if bad:
@@ -366,6 +416,19 @@ def _available(where: str, load: float, draw: float, dead: float) -> dict:
 
 def _title_suffix(tag: str, evidence: str) -> str:
     return f"follow-up {tag}" + (" FIXTURE" if evidence == "fixture" else "")
+
+
+def tag_of(resolved: dict) -> str:
+    """The tag a resolved record must carry: "fu01-" + sha256_obj(the record minus tag, protocol_file and
+    protocol_name)[:8]. resolve() makes the tag with it, so a record edited after prepare no longer matches."""
+    return "fu01-" + sha256_obj({k: v for k, v in resolved.items() if k not in _NAMED})[:8]
+
+
+def names_ok(resolved: dict) -> bool:
+    """protocol_file is followup_..._<tag>.py and protocol_name holds the tag."""
+    tag, file, name = (resolved.get(k) for k in _NAMED)
+    return (isinstance(tag, str) and tag != "" and isinstance(file, str) and isinstance(name, str)
+            and file.startswith("followup_") and file.endswith(f"_{tag}.py") and tag in name)
 
 
 def resolve(main: dict, decision_rec: dict, tips_mode: str, *, main_plan_sha256: str, decision_sha256: str,
@@ -423,7 +486,7 @@ def resolve(main: dict, decision_rec: dict, tips_mode: str, *, main_plan_sha256:
             "tips": tips,
             "deck": [[L.DECK[render_flex.ROLE_SLOT[k]], lw[k]] for k in _LW]
             + [[r["slot"], r["load_name"]] for r in tips["racks"]]}
-    tag = "fu01-" + sha256_obj(body)[:8]
+    tag = tag_of(body)
     a, fmt, pip = main["assay"], main["fmt"], main["pipette"]
     resolved = {"schema": body["schema"], "step": 1, "tag": tag, **body,
                 "protocol_file": f"followup_{a}_{fmt}_{pip}_{tag}.py",
@@ -530,26 +593,33 @@ def _recipe_text(steps: list[dict]) -> str:
 
 
 def _grid(rack: dict, fresh: bool) -> list[str]:
+    """The rack's grid, then what every run takes from it: the protocol is frozen at its first upload, so a
+    practice run and the real run take the same columns."""
     s, n = rack["start_column"] - 1, rack["columns_needed"]
     state = ("NEW full rack, first column 1" if fresh else
              f"partly used, first full column {s + 1}" if rack["partly_used"] else "full, first column 1")
+    cols, are = (f"column {s + 1}", "is") if n == 1 else (f"columns {s + 1}-{s + n}", "are")
     return [f"{rack['tips']} rack in {rack['slot']} ({state}):", "  column" + "".join(f"{c:>3}" for c in range(1, 13)),
             "        " + "".join(f"{'.' if c < s else 'U' if c < s + n else 'o':>3}" for c in range(12))
-            + "      . empty   U this run   o left full"]
+            + "      . empty   U this run   o left full",
+            f"  Every run of this protocol, practice or real, takes {cols} of the rack in {rack['slot']}: before each "
+            f"run put a rack there whose {cols} {are} full."]
 
 
-def deck_sheet(resolved: dict, plan: dict, campaign_dir) -> str:
-    """The operator's sheet of spec 6.5; ASCII, every line labeled() with the evidence."""
+def deck_sheet(resolved: dict, plan: dict, campaign_dir, operator_ok: str | None = None) -> str:
+    """The operator's sheet of spec 6.5; ASCII, every line labeled() with the evidence. operator_ok: the code of the
+    protocol bytes written (sha256[:12]); without it, the code of render_followup(plan, resolved)."""
     ev, tag, tips, cond, br = (resolved[k] for k in ("evidence", "tag", "tips", "condition", "bridge"))
     tubes, src, prep, dest, res = (resolved[k] for k in ("tubes", "source", "prep", "destination", "reservoir"))
     d, host = shlex.quote(str(campaign_dir)), "<robot IP>"
-    sha12 = hashlib.sha256(render_followup(plan, resolved).encode("utf-8")).hexdigest()[:12]
+    sha12 = operator_ok or hashlib.sha256(render_followup(plan, resolved).encode("utf-8")).hexdigest()[:12]
     stim, det = (next(op for op in plan["ops"] if op["step"] == s) for s in ("stimulate", "detect"))
     fresh, partly, cells = tips["mode"] == "fresh", any(r["partly_used"] for r in tips["racks"]), f"A{_RES['cells']}"
-    if ev == "fixture" or tips["mode"] not in REAL_TIP_MODES:
-        mode = "practice"
-        why = "a FIXTURE decision never runs in real mode" if ev == "fixture" else f"tips mode {tips['mode']}"
-        mode_why = f"practice only: {why}"
+    anchors, bridge_at = br["main_anchor_wells"], f"{_g(br['final_uM'])} uM"
+    why = ("a FIXTURE decision never runs in real mode" if ev == "fixture" else f"tips mode {tips['mode']}"
+           if tips["mode"] not in REAL_TIP_MODES else f"no clean main anchor at {bridge_at}" if not anchors else None)
+    if why:
+        mode, mode_why = "practice", f"practice only: {why}"
     else:
         mode, mode_why = "<practice or real>", "practice first, then real" if partly else "practice or real"
     what = f"repeat {cond['well']} at" if cond["kind"] == "repeat" else "new concentration"
@@ -560,8 +630,10 @@ def deck_sheet(resolved: dict, plan: dict, campaign_dir) -> str:
     sections = [("Decision", [
         f"  {what} {_g(cond['final_uM'])} uM {cond['compound']} (policy {resolved['decision'].get('policy') or '?'})",
         f"  why: {cond['why']}",
-        f"  bridge: {br['compound']} {_g(br['final_uM'])} uM in rows A-D of column {COLS['bridge']} (main plate "
-        f"anchors {', '.join(br['main_anchor_wells']) or 'none left'})"]), (
+        f"  bridge: {br['compound']} {bridge_at} in rows A-D of column {COLS['bridge']} (main plate "
+        f"anchors {', '.join(anchors) or 'none left'})",
+        *([f"  WARNING: no clean main anchor at {bridge_at} is left, so QC cannot bridge this follow-up to the main "
+           "plate: practice only"] if not anchors else [])]), (
         "Hand steps before the run (mix after every hand step)", [
             *(f"  Tube {k}, {name}, {_g(tubes[k]['target_mM'])} mM in DMSO: {_recipe_text(tubes[k]['steps'])}"
               for k, name in (("R", "reference bridge"), ("F", "condition"))),
@@ -587,6 +659,10 @@ def deck_sheet(resolved: dict, plan: dict, campaign_dir) -> str:
     dmso = v_dil * (pct or 0.0) / 100.0
     matched = {w_dil: f" = {_g(dmso)} uL DMSO + {_g(v_dil - dmso)} uL stimulation buffer (1X), so {_g(pct)} percent "
                       f"DMSO as in the robot's 1:{_g(dil['prep_volume_uL'] / dil['stock_uL'])} prep"} if pct else {}
+    mix = _cells_first(plan).get("mix_before")      # capped by _cap_cells_mix
+    if mix:
+        matched[cells] = (f"; the robot mixes {_g(mix[0])} x {_g(mix[1])} uL before the first column, capped so the "
+                          f"trough keeps its {_g(DEAD_RES_UL)} uL")
     racks, deck = {r["slot"]: r for r in tips["racks"]}, [f"  {'slot':<5} {'labware':<40} {'state':<12} contents"]
     for slot, load_name in resolved["deck"]:
         r = racks.get(slot)
@@ -611,22 +687,27 @@ def deck_sheet(resolved: dict, plan: dict, campaign_dir) -> str:
         f"  1. python -m flexbench.followup_run upload --dir {d} --host {host} --mode {mode}",
         f"  2. In the App: Labware Position Check on a run of this protocol (its name holds {tag}); do not press "
         "Start there.",
+        "     Set the run's parameters to the main run's before the check: Pipette mount the same, Skip pauses off, "
+        "Raise heights (mm) the same; a real dispatch refuses other values.",
         f"  3. python -m flexbench.followup_run dispatch --dir {d} --host {host} --mode {mode} --offsets-from-run "
         f"<LPC run id> --go --operator-ok {sha12} --note \"<what you checked, in your own words>\"",
+        *([] if why else ["     (real mode without init --main-log: add --expect-mount <left or right>, and "
+                          "--expect-lift-mm <mm> if the main run raised heights)"]),
         f"  4. At the stimulate pause: seal the NEW assay plate, {_g(stim['minutes'] or 0)} min at {stim['where']}, "
-        f"return it to {dest['assay']['slot']} in the same orientation, resume.",
+        f"remove the seal, return it to {dest['assay']['slot']} in the same orientation, resume.",
         f"  5. At the final detect pause: wait {_g(det['minutes'] or 0)} min at {det['where']}, then RESUME so the "
         "run ends succeeded; then read both NEW plates (665/620)."]), (
         "If anything is interrupted (restart, kill, Ctrl-C, lost answer)", [
-            f"  1. python -m flexbench.followup_run status --dir {d}: OPEN means robot start was sent and its outcome "
-            "is unknown; upload, dispatch and pull refuse until it is reconciled.",
-            "  2. To stop the robot: the touchscreen, or python -m flexbench robot stop --go.",
+            f"  1. python -m flexbench.followup_run status --dir {d} (OPEN: a dispatch is not reconciled yet; upload, "
+            "dispatch and pull refuse until it is).",
+            f"  2. To stop the robot: the touchscreen, or python -m flexbench robot stop --host {host} --run <run id> "
+            f"--go (python -m flexbench robot status --host {host} shows the current run).",
             f"  3. python -m flexbench.followup_run reconcile --dir {d} --host {host} lists the candidate runs (GET "
             "only).",
             "  4. Match each at the robot by protocol name (it holds the tag) and start time; an idle run: Start or "
             "Cancel it at the touchscreen, then reconcile again.",
-            "  5. reconcile ... --confirm-run <first 8+ characters of the run id>, or --confirm-none if the robot "
-            "shows no new run of this tag.",
+            f"  5. python -m flexbench.followup_run reconcile --dir {d} --host {host} --confirm-run <first 8+ "
+            "characters of the run id> (or --confirm-none in its place, only when reconcile offers it).",
             f"  6. Then python -m flexbench robot watch --host {host} --run <run id> (read-only); pull when it ends."]),
         ("After the run", [
             f"  python -m flexbench.followup_run pull --dir {d} --host {host}",

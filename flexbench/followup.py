@@ -348,6 +348,37 @@ def _tip_start(text: str) -> dict:
     return out
 
 
+def _decision_record(path: pathlib.Path, main: dict, inputs: dict) -> dict:
+    """decision.json as decide wrote it for this campaign: its shape (bad_json), the inputs prepare derives now and,
+    when buildable, chosen equal to choose() on its decision again (bad_campaign)."""
+    rec, none = read_json(path), type(None)
+    built = rec.get("buildable") is True            # decide writes chosen or refusal, never both
+    shape = {"inputs": dict, "decision": dict, "buildable": bool, "policy": dict, "label": (str, none),
+             "chosen": dict if built else none, "refusal": none if built else dict}
+    bad = [k for k, t in shape.items() if not isinstance(rec.get(k), t)]
+    try:
+        decision = None if bad else validate_decision(rec["decision"])
+    except PolicyError as e:
+        bad.append(f"decision ({e})")
+    if bad:
+        raise Refusal("bad_json", f"{path} is not a decision record as decide writes it (wrong or missing: "
+                                  f"{', '.join(bad)}). Start a new campaign folder and run decide there. {_NS}")
+    if rec.get("schema") != SCHEMAS["decision"] or rec["inputs"] != inputs:
+        raise Refusal("bad_campaign", f"{path} was not decided on this campaign's main plan and intake: its inputs "
+                                      f"differ. Start a new campaign folder and run decide there. {_NS}")
+    if rec["buildable"]:
+        try:
+            again = fp.choose(main, decision)
+        except Refusal as e:
+            again = f"choose refuses it now [{e.code}]"
+        if again != rec["chosen"]:
+            diff = again if isinstance(again, str) else "differs in " + ", ".join(
+                k for k in sorted({*again, *rec["chosen"]}) if again.get(k) != rec["chosen"].get(k))
+            raise Refusal("bad_campaign", f"{path} records a chosen condition its own decision does not give again "
+                                          f"({diff}). Start a new campaign folder and run decide there. {_NS}")
+    return rec
+
+
 def prepare(root, tips="fresh", starts=None, master_uL=None) -> dict:
     """Resolve the follow-up (spec 3.4, 3.5) and write resolved.json, plan.json, the protocol and deck.txt: again and
     again until an upload is journaled, then frozen. A stale engine record goes. Returns the resolved record."""
@@ -355,11 +386,9 @@ def prepare(root, tips="fresh", starts=None, master_uL=None) -> dict:
     camp, sdir, mode = load_campaign(root), step_dir(root, 1), str(tips).replace("-", "_")
     if starts is not None and mode != "operator":
         raise Refusal("tips_bad_start", f"--tip-start goes with --tips operator only, not --tips {tips}. {_NS}")
-    rec, dec_sha = read_json(sdir / "decision.json"), sha256_file(sdir / "decision.json")
     main, intake, inputs, _ = _main_inputs(root, camp)
-    if rec.get("schema") != SCHEMAS["decision"] or (rec.get("inputs") or {}).get("plan") != inputs["plan"]:
-        raise Refusal("bad_campaign", f"{sdir / 'decision.json'} is not a decision record on this campaign's main "
-                                      f"plan. {_NS}")
+    rec = _decision_record(sdir / "decision.json", main, inputs)        # before anything is built
+    dec_sha = sha256_file(sdir / "decision.json")
     with _locked(sdir):
         rows, bad = journal_read(sdir)
         if journal_state(rows)["frozen"] or bad:
@@ -375,7 +404,7 @@ def prepare(root, tips="fresh", starts=None, master_uL=None) -> dict:
             old = None
         proto = sdir / resolved["protocol_file"]
         proto_sha = write_replace(proto, fp.render_followup(plan, resolved))
-        write_replace(sdir / "deck.txt", fp.deck_sheet(resolved, plan, root))
+        write_replace(sdir / "deck.txt", fp.deck_sheet(resolved, plan, root, operator_ok=proto_sha[:12]))
         plan_sha = write_replace(sdir / "plan.json", plan)
         write_replace(sdir / "resolved.json", resolved)       # last: it names the files above
         if isinstance(old, str) and old != proto.name and re.fullmatch(r"followup_[\w.-]+\.py", old):
