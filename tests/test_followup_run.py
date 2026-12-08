@@ -13,6 +13,7 @@ import datetime as dt
 import json
 import os
 import pathlib
+import re
 import shlex
 import subprocess
 import sys
@@ -315,11 +316,11 @@ def test_purpose_and_identity(tmp_path, fake, capsys):
             return status, (dict(payload, name="flex-01") if path == "/health" else payload), after
 
     with NamedFlex(ANALYSIS).serve() as named:
-        rc, out = cli(capsys, "reconcile", root, named)
-        assert rc == 0 and "nothing open" in out and named.requests == []      # plain reconcile, nothing open
+        rc, out = cli(capsys, "reconcile", root, named)     # nothing open: it looks for runs no row records
+        assert rc == 2 and "REFUSED [real_robot_for_demo]" in out
         rc, out = cli(capsys, "upload", make_step(tmp_path / "demo2"), named, "--mode", "practice")
         assert rc == 2 and "REFUSED [real_robot_for_demo]" in out
-        assert [(r["method"], r["path"]) for r in named.requests] == [("GET", "/health")]
+        assert [(r["method"], r["path"]) for r in named.requests] == [("GET", "/health")] * 2
 
 
 def test_protocol_checks_send_gets_only(tmp_path, fake, capsys):
@@ -362,8 +363,7 @@ def test_restart_after_dispatch_then_reconcile(tmp_path, fake, capsys):
     assert rid.startswith("fake-run-002-")
     rc, out = cli(capsys, "status", root)
     assert rc == 1 and "OPEN since" in out and "robot start was sent and its outcome was never recorded" in out
-    stop = f"python -m flexbench robot stop --host <robot IP> --run {rid} --go"     # rid from start_<id>.txt
-    assert stop in out and stop_args(stop) == ("127.0.0.1", rid)
+    assert "robot stop --host <robot IP> --run <current run id> --go" in out and f"--run {rid}" not in out  # RS3-5
     n = len(fake.requests)
     rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc))
     assert rc == 2 and "REFUSED [dispatch_open]" in out and "its outcome was never recorded" in out
@@ -375,6 +375,8 @@ def test_restart_after_dispatch_then_reconcile(tmp_path, fake, capsys):
     assert "last step  g001 cells: fresh cells into columns 2-4" in out
     assert "parameters mount left, dry_run false, lift_mm 0.0" in out
     assert "robot start printed this run id before the interruption" in out and "WARNING" not in out
+    stop = f"python -m flexbench robot stop --host {fake.host} --run {rid} --go"   # the started candidate's own
+    assert f"  to stop it: the touchscreen, or {stop}" in out and stop_args(stop) == (fake.host, rid)
     for prefix, code in ((rid[:7], "prefix_short"), ("fake-run", "prefix_ambiguous")):
         rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", prefix)
         assert rc == 2 and f"REFUSED [{code}]" in out
@@ -429,7 +431,7 @@ def test_rc2_auto_close_only_without_new_run(tmp_path, fake, capsys, monkeypatch
     else:
         monkeypatch.setattr(fr, "run_robot", refused_by_the_test)
     if case == "failed_look":
-        monkeypatch.setattr(fr, "_look", lambda *a: (None, "no look at the robot's runs after robot start (test)"))
+        monkeypatch.setattr(fr, "_look", lambda *a: (None, None, "no look at the robot's runs after robot start"))
     rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc))
     ret, last = next(r for r in rows(root) if r["event"] == "start_returned"), rows(root)[-1]
     assert ret["rc"] == 2 and fake.posts("/runs") == [] and plays(fake) == []
@@ -544,7 +546,9 @@ def test_confirm_none_reads_every_record_of_the_dispatch(tmp_path, fake, capsys,
     assert rc == 2 and f"REFUSED [{code}]" in out and (gone in out) == (code == "run_created"), out
     rc, out = cli(capsys, "reconcile", root, fake)
     assert rc == 1 and "0 candidates." in out and "If the robot shows no new run of this tag" not in out
-    assert (f"robot start reported run {gone}; the robot does not list it now" in out) == (code == "run_created")
+    said = (f"the robot listed run {gone} right after this dispatch (robot start did not print it)" if source ==
+            "new_runs" else f"robot start reported run {gone}")         # OP-9: each id with its own source
+    assert (f"{said}; the robot does not list it now" in out) == (code == "run_created"), out
     assert state(root)["open"] and gets_only(fake, n) and creates(fake) == 0
 
 
@@ -556,9 +560,8 @@ def test_status_says_how_robot_start_returned(tmp_path, fake, capsys):
     rid, n = list(fake.runs)[-1], len(fake.requests)
     said = f"robot start returned rc 0, run {rid} created; not reconciled yet"
     rc, out = cli(capsys, "status", root)
-    stop = f"python -m flexbench robot stop --host <robot IP> --run {rid} --go"
-    assert rc == 1 and said in out and "never recorded" not in out and stop in out, out
-    assert stop_args(stop) == ("127.0.0.1", rid)
+    stop = "python -m flexbench robot stop --host <robot IP> --run <current run id> --go"     # RS3-5: no guessed id
+    assert rc == 1 and said in out and "never recorded" not in out and stop in out and f"--run {rid}" not in out, out
     rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc))
     assert rc == 2 and "REFUSED [dispatch_open]: dispatch " in out and said in out and "never recorded" not in out
     assert len(fake.requests) == n
@@ -583,19 +586,20 @@ def test_resolved_must_carry_its_own_tag(tmp_path, fake, capsys, change):
     root = make_step(tmp_path / "new", evidence="measured", tips="plan")
     spoil(root)
     rc, out = cli(capsys, "upload", root, fake, "--mode", "real")
-    assert rc == 2 and "REFUSED [bad_json]" in out and "run prepare again" in out and "has no upload yet." in out, out
+    assert rc == 2 and "REFUSED [bad_json]" in out and "has no upload yet: run prepare again." in out, out
     assert fake.requests == []
     root, pid, lpc = ready(capsys, tmp_path / "uploaded", fake, evidence="measured", tips="plan")
     spoil(root)
     n = len(fake.requests)
     for cmd, extra in (("upload", ("--mode", "real")), ("dispatch", dargs(root, lpc, "real", extra=REAL))):
         rc, out = cli(capsys, cmd, root, fake, *extra)
-        assert rc == 2 and "REFUSED [bad_json]" in out and "campaign folder. This step has an upload." in out, out
+        assert rc == 2 and "REFUSED [bad_json]" in out, out
+        assert "This step has an upload, so start a new campaign folder: python -m flexbench.followup init" in out
     assert len(fake.requests) == n
     for cmd, want in (("status", 0), ("reconcile", 0), ("pull", 2)):
         rc, out = cli(capsys, cmd, root, None if cmd == "status" else fake)
         assert rc == want and "WARNING: " in out and "REFUSED [bad_json]" not in out, (cmd, out)
-    assert len(fake.requests) == n
+    assert gets_only(fake, n)
 
 
 def test_frozen_at_the_first_upload(tmp_path, fake, capsys):
@@ -611,7 +615,7 @@ def test_frozen_at_the_first_upload(tmp_path, fake, capsys):
         rc, out = cli(capsys, cmd, root, fake, *extra)
         assert rc == 2 and "REFUSED [frozen]" in out and "start a new campaign folder" in out, (cmd, out)
     assert len(fake.requests) == n and len(fake.protocols) == 1
-    assert "next       put back the protocol bytes of the first upload" in cli(capsys, "status", root)[1]
+    assert "next       put back the protocol and plan.json bytes of the first upload" in cli(capsys, "status", root)[1]
     p.write_bytes(first)
     checked(root)
     assert cli(capsys, "upload", root, fake, "--mode", "practice", "--wait", 5)[0] == 0 and len(fake.protocols) == 1
@@ -630,7 +634,8 @@ def test_tips_refusal_on_a_frozen_step(tmp_path, fake, capsys):
     for cmd, extra in (("upload", ("--mode", "real")), ("dispatch", dargs(root, lpc, "real", extra=REAL))):
         rc, out = cli(capsys, cmd, root, fake, *extra)
         assert rc == 2 and "REFUSED [tips_unverified_real]" in out and "Run prepare again" not in out, out
-        assert "start a new campaign folder and run prepare there with --tips fresh, or --tips operator" in out
+        assert "start a new campaign folder: python -m flexbench.followup init --dir <new folder>" in out
+        assert "with prepare --tips fresh, or --tips operator" in out
     assert len(fake.requests) == n
 
 
@@ -652,9 +657,9 @@ def test_journal_on_disk_before_each_robot_call(tmp_path, fake, capsys, monkeypa
     """C5: when robot upload runs, the journal on disk ends with upload_sent; when robot start runs, with start_sent."""
     root, seen, real = make_step(tmp_path), [], fr.run_robot
 
-    def spy(argv, echo=None):
+    def spy(argv, echo=None, **kw):
         seen.append((argv[0], [r["event"] for r in rows(root)]))
-        return real(argv, echo)
+        return real(argv, echo, **kw)
 
     monkeypatch.setattr(fr, "run_robot", spy)
     assert cli(capsys, "upload", root, fake, "--mode", "practice", "--wait", 5)[0] == 0
@@ -761,3 +766,399 @@ def test_pull(tmp_path, fake, capsys):
     assert rc == 0 and last["event"] == "pulled" and last["file"] == f"runs/{rid}.json"
     assert last["sha256"] == fio.sha256_file(path) and last["status"] == "succeeded" and last["complete"] is True
     assert len(json.loads(path.read_text())["commands"]["data"]) == len(ANALYSIS["commands"])
+
+
+# ------------------------------------------------------------------ round 3
+def started(root) -> str:
+    """The run robot start reported for the newest dispatch."""
+    return next(r for r in reversed(rows(root)) if r["event"] == "start_returned")["created_run_id"]
+
+
+def test_upload_hides_robot_start(tmp_path, fake, capsys):
+    """Round 3 RS3-1, OP-6: upload keeps robot.py's own robot start line off the screen and out of the journal (pasted,
+    it plays a run no dispatch journals or guards); its next lines say where the LPC run id comes from and give the
+    dispatch command with the operator code. plan.json's sha256 is journaled with the upload (REC-1)."""
+    root = make_step(tmp_path)
+    rc, out = cli(capsys, "upload", root, fake, "--mode", "practice", "--wait", 5)
+    sent, back = rows(root)
+    assert rc == 0 and "protocol id " in out and "flexbench robot start" not in out and "Next: " not in out, out
+    assert not any("robot start" in s or "Next: " in s for s in back["printed"]) and back["printed"]
+    d, sha12 = shlex.quote(str(root)), fio.sha256_file(protocol(root))[:12]
+    assert (f"[FIXTURE] Its run id: python -m flexbench robot runs --host {fake.host} (the idle current run of this "
+            "protocol, with its offsets).\n") in out
+    assert (f"[FIXTURE] Then (this moves the robot): python -m flexbench.followup_run dispatch --dir {d} --host "
+            f"{fake.host} --mode practice --offsets-from-run <LPC run id> --go --operator-ok {sha12} --note") in out
+    assert sent["plan_sha256"] == fio.sha256_file(root / "step-01" / "plan.json") and back["runs_listed"] == []
+
+
+def test_run_again_is_recorded_by_adopt_run(tmp_path, fake, capsys):
+    """Round 3 RS3-2: a run of the protocol started outside dispatch (Run again at the touchscreen) blocks the next
+    dispatch, and the refusal, plain reconcile and the run's adoption say how to record it; then dispatch goes on."""
+    root, pid, lpc = ready(capsys, tmp_path, fake)
+    assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
+    rid = started(root)
+    assert cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12])[0] == 0
+    fake.finish(rid)
+    again = fake.lpc_run(pid)               # Run again: a new run of the protocol, Start pressed at the touchscreen
+    fake.touchscreen(again, "start")
+    fake.finish(again)
+    lpc, n = fake.lpc_run(pid), len(fake.requests)
+    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc))
+    hint = (f"python -m flexbench.followup_run reconcile --dir {shlex.quote(str(root))} --host <robot IP> --adopt-run "
+            "<first 8+ characters of the run id> --as <practice or real> --note \"<what ran, in your own words>\"")
+    assert rc == 2 and f"REFUSED [protocol_already_ran]: run {again} of this protocol has started" in out, out
+    assert f"Record it first: {hint}. Only GET requests" in out and gets_only(fake, n)
+    rc, out = cli(capsys, "reconcile", root, fake)
+    assert rc == 1 and f"nothing open, but run {again} of this protocol started on the robot outside followup_run " \
+                       "dispatch and is not recorded" in out and hint.replace("<robot IP>", fake.host) in out, out
+    for extra, code in ((("--as", "practice"), "note_missing"), (("--note", "Run again at the touchscreen"), "no_mode"),
+                        (("--as", "practice", "--note", "Run again pressed"), "prefix_short")):
+        prefix = again[:7] if code == "prefix_short" else again[:12]
+        rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", prefix, *extra)
+        assert rc == 2 and f"REFUSED [{code}]" in out, out
+    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", rid[:12], "--as", "practice", "--note",
+                  "it ran twice")
+    assert rc == 2 and f"REFUSED [adopt_refused]: --adopt-run '{rid[:12]}' is run {rid}, which this journal" in out
+    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", again[:12], "--as", "practice", "--note",
+                  "Run again at the touchscreen")
+    row = rows(root)[-1]
+    assert rc == 0 and f"ADOPTED: run {again} (succeeded, started " in out and "dispatch check" in out, out
+    assert (row["event"], row["run_id"], row["adopted"], row["mode"], row["dispatch_id"]) == (
+        "reconciled", again, True, "practice", f"adopt-{again}") and not state(root)["spent"]
+    rc, out = cli(capsys, "reconcile", root, fake)
+    assert rc == 0 and "nothing open: every dispatch of this step is reconciled, and the robot lists no other" in out
+    assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0 and plays(fake) == ["play", "play"]
+
+
+def test_adopted_real_run_spends_the_decision(tmp_path, fake, capsys):
+    """Round 3 RS3-2: Start pressed in the App on the LPC run of a real upload plays the decision with no dispatch;
+    adopted --as real, it spends the decision, so a real dispatch is refused."""
+    root, pid, lpc = ready(capsys, tmp_path, fake, mode="real", evidence="measured")
+    fake.touchscreen(lpc, "start")
+    fake.finish(lpc)
+    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", lpc[:12], "--as", "real", "--note",
+                  "Start pressed in the App")
+    assert rc == 0 and "this started real run spends the decision" in out, out
+    st = state(root)
+    assert st["spent"] and st["spent_by"]["run_id"] == lpc and st["run"]["run_id"] == lpc
+    rc, out = cli(capsys, "status", root)
+    assert f"decision   SPENT by the started real run {lpc}" in out and f"adopted    run {lpc} (real, succeeded)" in out
+    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, fake.lpc_run(pid), "real", extra=REAL))
+    assert rc == 2 and "REFUSED [decision_spent]" in out
+
+
+def test_real_dispatch_refuses_a_rolled_over_run_list(tmp_path, fake, capsys):
+    """Round 3 RS3-2: a real dispatch whose look at the run list shares no run with the step's last journaled look is
+    refused (a run of this protocol started since may have dropped off the list), until --nothing-ran says the operator
+    checked at the robot; the flag is journaled."""
+    root = make_step(tmp_path, evidence="measured")
+    other_runs(fake, tmp_path, 3)
+    assert cli(capsys, "upload", root, fake, "--mode", "real", "--wait", 5)[0] == 0
+    pid = state(root)["upload"]["protocol_id"]
+    again = fake.lpc_run(pid)
+    fake.touchscreen(again, "start")
+    fake.finish(again)
+    other_runs(fake, tmp_path, 25)          # the robot keeps 20: that run and the 3 from the upload drop off
+    lpc, n = fake.lpc_run(pid), len(fake.requests)
+    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=REAL))
+    assert rc == 2 and "REFUSED [history_rolled_over]: none of the 3 runs the robot listed at this step's last look " \
+                       "is listed now" in out and "--adopt-run" in out and "add --nothing-ran to this dispatch" in out
+    assert gets_only(fake, n) and plays(fake) == []
+    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=[*REAL, "--nothing-ran"]))
+    assert rc == 0 and plays(fake) == ["play"], out
+    assert next(r for r in rows(root) if r["event"] == "start_sent")["nothing_ran"] is True
+    assert len(next(r for r in rows(root) if r["event"] == "upload_returned")["runs_listed"]) == 3
+
+
+def test_confirm_refuses_a_never_started_run_when_another_played(tmp_path, fake, capsys, monkeypatch):
+    """Round 3 RS3-3: robot start made run P and never played it; a new run X of the protocol played. Confirming P
+    would record that nothing ran while the decision ran in X: refused, and X confirms."""
+    root, pid, lpc = ready(capsys, tmp_path, fake)
+    made = {}
+
+    def idle_start(argv, echo=None):
+        made["p"] = fake.lpc_run(pid)
+        return 1, [f"created run   {made['p']}", "START FAILED: refused by the test"], None
+
+    monkeypatch.setattr(fr, "run_robot", idle_start)
+    assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 1
+    p, x = made["p"], fake.lpc_run(pid)        # a new run in the App: P ends stopped, never started; X is played
+    fake.touchscreen(x, "start")
+    n = len(fake.requests)
+    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", p[:12])
+    assert rc == 2 and f"REFUSED [other_run_started]: run {p} never started, but run {x} of this protocol started " \
+                       "after this dispatch" in out and gets_only(fake, n), out
+    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", x[:12])
+    assert rc == 0 and f"RECONCILED: the follow-up's Flex run is {x} (running, practice)" in out
+
+
+def test_confirm_refuses_another_started_run_when_the_printed_one_played(tmp_path, fake, capsys):
+    """Round 3 RS3-3: robot start printed run P, which played and ended; Run again then played X. X is not this
+    dispatch's run: refused; P confirms, and X is then recorded with --adopt-run."""
+    root, pid, lpc = ready(capsys, tmp_path, fake)
+    assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
+    p = started(root)
+    fake.finish(p)
+    x = fake.lpc_run(pid)
+    fake.touchscreen(x, "start")
+    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", x[:12])
+    assert rc == 2 and f"REFUSED [not_this_dispatch]: robot start printed run {p}, which started; run {x} is not " \
+                       "the run this dispatch made" in out, out
+    assert cli(capsys, "reconcile", root, fake, "--confirm-run", p[:12])[0] == 0 and state(root)["run"]["run_id"] == p
+    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", x[:12], "--as", "practice", "--note",
+                  "Run again at the touchscreen")
+    assert rc == 0 and f"ADOPTED: run {x} (running" in out, out
+
+
+@pytest.mark.parametrize("case", ["another_played", "not_started"])
+def test_idle_run_advice(tmp_path, fake, capsys, monkeypatch, case):
+    """Round 3 RS3-4: an idle candidate is to be Started only when no other run of the protocol played and robot
+    start did not keep it idle for missing offsets; else reconcile, and --confirm-run's run_idle, say Cancel and why."""
+    root, pid, lpc = ready(capsys, tmp_path, fake)
+    made = {}
+
+    def start(argv, echo=None):
+        if case == "another_played":         # another run of the protocol played and ended first
+            made["x"] = fake.lpc_run(pid)
+            fake.touchscreen(made["x"], "start")
+            fake.finish(made["x"])
+        made["p"] = p = fake.lpc_run(pid)
+        said = (f"PRACTICE NOT STARTED: the robot kept 1 of 3 offsets. Run {p} stays idle; not playing it."
+                if case == "not_started" else "START FAILED: refused by the test")
+        return 1, [f"created run   {p}", said], None
+
+    monkeypatch.setattr(fr, "run_robot", start)
+    assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 1
+    p = made["p"]
+    why = (f"run {made['x']} of this protocol already played, so Start would play the decision again"
+           if case == "another_played" else "robot start left it idle because the robot kept fewer labware offsets "
+                                            "than the LPC run had, so Start would run without them")
+    advice = f"Cancel it at the touchscreen (python -m flexbench robot stop --host {fake.host} --run {p} --go also " \
+             f"cancels it): {why}"
+    rc, out = cli(capsys, "reconcile", root, fake)
+    assert rc == 1 and f"An idle run (made, never started), {p}: {advice}; then reconcile again." in out, out
+    assert "Start or Cancel" not in out
+    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", p[:12])      # another played: confirm that one
+    assert rc == 2 and (f"REFUSED [other_run_started]: run {p} never started, but run {made['x']} " if made.get("x")
+                        else f"REFUSED [run_idle]: run {p} is idle (made, never started): {advice}; then") in out, out
+
+
+def test_confirm_warns_when_the_run_lacks_an_offset(tmp_path, fake, capsys, monkeypatch):
+    """Round 3 RS3-4: dispatch journals the LPC run's offsets; a confirmed run that lacks some (robot start kept
+    fewer) gets a WARNING and offsets_missing in its reconciled row, which the report's offsets check fails."""
+    root, pid, lpc = ready(capsys, tmp_path, fake)
+
+    def short(argv, echo=None):             # the run robot start made kept 1 of the LPC run's 3 offsets, and played
+        with fake.lock:
+            one = [{k: o[k] for k in ("definitionUri", "location", "vector")} for o in fake.runs[lpc]["labwareOffsets"]]
+            rid = fake._create(pid, one[:1], {})[1]["data"]["id"]
+        fake.touchscreen(rid, "start")
+        return 0, [f"created run   {rid}", f"PRACTICE PLAYING: run {rid}"], None
+
+    monkeypatch.setattr(fr, "run_robot", short)
+    assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
+    rid = started(root)
+    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12])
+    assert rc == 0 and (f"WARNING: run {rid} has no labware offset for opentrons/corning_96_wellplate_360ul_flat/1 in "
+                        "B2, opentrons/opentrons_flex_96_filtertiprack_200ul/1 in A1 (LPC run ") in out, out
+    sent = next(r for r in rows(root) if r["event"] == "start_sent")
+    assert sent["lpc_offsets"] == [{"definitionUri": f"opentrons/{n}/1", "slot": s} for s, n in DECK]
+    seen = rows(root)[-1]["seen"]
+    assert seen["offsets"] == 1 and seen["offsets_missing"] == [["opentrons/corning_96_wellplate_360ul_flat/1", "B2"],
+                                                                ["opentrons/opentrons_flex_96_filtertiprack_200ul/1",
+                                                                 "A1"]]
+
+
+def test_plan_json_is_frozen_at_the_first_upload(tmp_path, fake, capsys):
+    """Round 3 REC-1: plan.json is frozen at the first upload as the protocol is: edited and checked again, upload and
+    dispatch refuse it and send nothing."""
+    root, pid, lpc = ready(capsys, tmp_path, fake)
+    edit(root / "step-01" / "plan.json", lambda p: p.update(note="edited after the upload"))
+    checked(root)
+    n = len(fake.requests)
+    for cmd, extra in (("upload", ("--mode", "practice")), ("dispatch", dargs(root, lpc))):
+        rc, out = cli(capsys, cmd, root, fake, *extra)
+        assert rc == 2 and "REFUSED [frozen]: plan.json changed after this step's first upload (sha256 " in out, out
+        assert "Put them back, or start a new campaign folder: python -m flexbench.followup init" in out
+    assert len(fake.requests) == n and [r["event"] for r in rows(root)] == ["upload_sent", "upload_returned"]
+
+
+def test_open_dispatch_reconciles_without_plan_json(tmp_path, fake, capsys):
+    """Round 3 REC-3 (RUN-3's non-strict branch): with a dispatch open, plan.json deleted, then torn: status and
+    reconcile go on with a WARNING line (exit 1) and --confirm-run closes the dispatch, while upload and dispatch refuse
+    (missing, then bad_json) and send nothing."""
+    root, pid, lpc = ready(capsys, tmp_path, fake)
+    plan = root / "step-01" / "plan.json"
+    keep = plan.read_bytes()
+    for damage, code in ((plan.unlink, "missing"), (lambda: plan.write_bytes(keep[:-9]), "bad_json")):
+        assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
+        rid = started(root)
+        damage()
+        rc, out = cli(capsys, "status", root)
+        assert rc == 1 and "[FIXTURE] WARNING: " in out and "OPEN since" in out, out
+        rc, out = cli(capsys, "reconcile", root, fake)
+        assert rc == 1 and "[FIXTURE] WARNING: " in out and f"candidate {rid}" in out, out
+        n = len(fake.requests)
+        for cmd, extra in (("upload", ("--mode", "practice")), ("dispatch", dargs(root, lpc))):
+            rc, out = cli(capsys, cmd, root, fake, *extra)
+            assert rc == 2 and f"REFUSED [{code}]" in out, out
+        assert len(fake.requests) == n
+        assert cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12])[0] == 0 and not state(root)["open"]
+        fake.finish(rid)
+        plan.write_bytes(keep)
+        lpc = fake.lpc_run(pid)
+
+
+def test_pull_and_confirm_from_a_saved_log(tmp_path, fake, capsys):
+    """Round 3 OP-3: once the robot no longer lists the run, --confirm-run and pull say to use its saved log, and
+    --from-file takes only a complete log of that run (GET only, then nothing sent)."""
+    root, pid, lpc = ready(capsys, tmp_path, fake)
+    assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
+    rid = started(root)
+    fake.finish(rid)
+    saved = robot.pull_run(robot.Client(fake.host), rid, tmp_path / "saved")[0]     # as robot watch --out saves it
+    clear_history(fake)
+    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12])
+    assert rc == 2 and "REFUSED [prefix_unknown]" in out and "add --from-file <its saved log>" in out, out
+    n = len(fake.requests)
+    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12], "--from-file", saved)
+    assert rc == 0 and f"RECONCILED: the follow-up's Flex run is {rid} (succeeded, practice)" in out, out
+    assert f"pull --dir {shlex.quote(str(root))} --from-file {shlex.quote(str(saved))}" in out and gets_only(fake, n)
+    rc, out = cli(capsys, "pull", root, fake)
+    assert rc == 2 and "REFUSED [run_not_listed]" in out and "--from-file <that file>" in out, out
+    other, n = tmp_path / "other.json", len(fake.requests)
+    edit_doc = fio.read_json(saved)
+    edit_doc["data"]["id"] = "run-other"
+    fio.write_replace(other, edit_doc)
+    for path, rc_want, said in ((other, 2, "REFUSED [log_mismatch]"),
+                                (saved, 0, f"PULLED run {rid} (succeeded, log complete) from {saved}")):
+        rc = fr.main(["pull", "--dir", str(root), "--from-file", str(path)])
+        out = capsys.readouterr().out
+        assert rc == rc_want and said in out, out
+    last = rows(root)[-1]
+    assert (last["event"], last["source"], last["complete"]) == ("pulled", str(saved), True) and len(fake.requests) == n
+    assert (root / "step-01" / last["file"]).read_bytes() == saved.read_bytes()
+
+
+def sheet_campaign(tmp) -> tuple[pathlib.Path, str]:
+    """A FIXTURE campaign made by followup init, decide, prepare and check (engine record as check writes it): (its
+    folder, step-01/deck.txt)."""
+    from flexbench import followup as fu
+    from flexbench.design import Compound, Config, build
+    plan, root = tmp / "main_plan.json", tmp / "campaign"
+    fio.write_once(plan, json.dumps(build(Config(assay="ip1", fmt="96", pipette="p1000", compounds=[
+        Compound("carbachol", "reference", 10.0, 10.0)])), indent=1) + "\n")
+    fu.init(root, plan, fu.make_fixture(plan, tmp / "main", 7, fault_well="A10")["intake"], "demo")
+    fu.decide(root)
+    fu.prepare(root)
+    checked(root)
+    return root, (root / "step-01" / "deck.txt").read_text()
+
+
+def test_sheet_normal_path_on_the_fake(tmp_path, fake, capsys):
+    """Round 3 OP-5: the sheet's normal path, its commands taken from deck.txt in order with the placeholders filled in,
+    runs on the fake robot: upload, robot runs (lists the LPC run), dispatch, reconcile (lists the run: exit 1),
+    --confirm-run, and once the run has ended, pull."""
+    from flexbench import __main__ as flexcli
+    root, text = sheet_campaign(tmp_path)
+    steps = text[text.index("Run steps"):text.index("If anything is interrupted")] + text[text.index("After the run"):]
+    cmds = re.findall(r"python -m .+?(?= \(| lists | shows |$)", steps, re.M)
+    capsys.readouterr()
+    lpc = rid = None
+    done = []
+    for cmd in cmds:
+        if " flexbench.reader_packet " in cmd or " flexbench.followup_report " in cmd:
+            continue                                # the reads of a FIXTURE campaign come from followup fixture
+        if " pull " in cmd:
+            fake.finish(rid)
+        cmd = cmd.replace("<robot IP>", fake.host).replace("<what you checked, in your own words>", "deck matches it")
+        cmd = cmd.replace("<LPC run id>", str(lpc)).replace("<first 8+ characters of the run id>", str(rid)[:12])
+        argv = shlex.split(cmd)
+        assert "<" not in cmd, cmd
+        rc = {"flexbench.followup_run": fr.main, "flexbench": flexcli.main}[argv[2]](argv[3:])
+        out = capsys.readouterr().out
+        done.append((argv[4] if argv[3] == "robot" else argv[3], rc))
+        if argv[3] == "upload":                     # the App: Labware Position Check on a run of the protocol
+            lpc = fake.lpc_run(state(root)["upload"]["protocol_id"])
+        elif argv[3] == "robot":
+            assert lpc in out and "<- current" in out, out
+        elif argv[3] == "dispatch":
+            rid = started(root)
+    assert done == [("upload", 0), ("runs", 0), ("dispatch", 0), ("reconcile", 1), ("reconcile", 0), ("pull", 0)]
+    assert state(root)["pulled"][-1]["run_id"] == rid and plays(fake) == ["play"]
+
+
+def test_sheet_robot_commands_on_the_fake(tmp_path, fake, capsys):
+    """Round 3 OP-6: the robot commands of the sheet's interrupted steps run on the fake robot while a dispatched run is
+    on it (robot status reads GET /instruments): robot stop, robot status, then robot watch saves the stopped run
+    (exit 1: the run did not succeed)."""
+    from flexbench import __main__ as flexcli
+    root, text = sheet_campaign(tmp_path)
+    assert fr.main(["upload", "--dir", str(root), "--host", fake.host, "--mode", "practice", "--wait", "5"]) == 0
+    assert fr.main(["dispatch", "--dir", str(root), "--host", fake.host,
+                    *dargs(root, fake.lpc_run(state(root)["upload"]["protocol_id"]))]) == 0
+    rid = started(root)
+    capsys.readouterr()
+    steps = text[text.index("If anything is interrupted"):text.index("After the run")]
+    cmds = re.findall(r"python -m flexbench robot .+?(?= \(| shows |$)", steps, re.M)
+    assert [c.split()[4] for c in cmds] == ["stop", "status", "watch"], cmds
+    for cmd in cmds:
+        argv = shlex.split(cmd.replace("<robot IP>", fake.host).replace("<run id>", rid))
+        rc, out = flexcli.main(argv[3:]), capsys.readouterr().out
+        assert rc == (argv[4] == "watch") and "error" not in out, (cmd, out)
+        if argv[4] == "status":
+            assert "left mount    pipette " in out and f"current run   {rid}: stopped" in out, out
+    assert plays(fake) == ["play", "stop"] and (root / "step-01" / "runs" / f"{rid}.json").exists()
+
+
+def test_stale_lock_notice(tmp_path, fake, capsys):
+    """Round 3 OP-10: a run.lock left by a killed followup command is taken over with a notice that says what it was
+    and that the robot run is not affected."""
+    root = make_step(tmp_path)
+    (root / "step-01" / "run.lock").write_text("999999\n")
+    assert fr.main(["upload", "--dir", str(root), "--host", fake.host, "--mode", "practice", "--wait", "5"]) == 0
+    assert ("run.lock: took over the lock of a followup command that is no longer running (pid 999999; killed?); "
+            "the robot run is not affected\n") in capsys.readouterr().err
+
+
+def test_robot_is_bound_by_serial(tmp_path, fake, capsys, monkeypatch):
+    """Round 3 RS3-6: the step's robot is bound by its serial: the same serial under a new name is a WARNING and goes
+    on; another serial is robot_changed, and with no serial to compare the refusal says to rename it back."""
+    root = make_step(tmp_path)
+    assert cli(capsys, "upload", root, fake, "--mode", "practice", "--wait", 5)[0] == 0
+    real, then = fr.identity, f"this step's first upload went to {fio.FAKE_MARK!r} (serial {fake.serial})"
+    for change, rc_want, said in (
+            ({"name": "flex-renamed"}, 0, f"WARNING: {then}; the robot with that serial is now named 'flex-renamed'. "
+                                          "Going on."),
+            ({"name": "flex-renamed", "robot_serial": None}, 2,
+             "is another robot (no serial to compare: if it is the same robot renamed, rename it back). Only GET"),
+            ({"robot_serial": "FAKE-0002"}, 2, f"REFUSED [robot_changed]: {then}; ")):
+        monkeypatch.setattr(fr, "identity", lambda c, ch=change: {**real(c), **ch})
+        rc, out = cli(capsys, "upload", root, fake, "--mode", "practice", "--wait", 5)
+        assert rc == rc_want and said in out, out
+
+
+def test_next_step_after_each_pull(tmp_path, fake, capsys):
+    """Round 3 OP-2, OP-8: pull says what comes next: after a practice run of a step that may still run real, renew
+    the deck and run real; after the real run, the reader_packet line with its run id (status says the same)."""
+    root, pid, lpc = ready(capsys, tmp_path, fake, evidence="measured")
+    d = shlex.quote(str(root))
+
+    def run_once(mode, lpc, extra=()) -> tuple[str, str]:
+        assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc, mode, extra=extra))[0] == 0
+        rid = started(root)
+        assert cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12])[0] == 0
+        fake.finish(rid)
+        rc, out = cli(capsys, "pull", root, fake)
+        assert rc == 0, out
+        return rid, out
+
+    rid, out = run_once("practice", lpc)
+    assert ("next       the practice run is done: renew the deck for the real run (deck.txt: Practice run, then the "
+            f"real run), then python -m flexbench.followup_run upload --dir {d} --host <robot IP> --mode real") in out
+    assert cli(capsys, "upload", root, fake, "--mode", "real", "--wait", 5)[0] == 0
+    rid, out = run_once("real", fake.lpc_run(pid), REAL)
+    reads = (f"next       read both NEW plates, then python -m flexbench.reader_packet --plan {d}/step-01/plan.json "
+             f"--assay-plate-id <NEW id> --standards-plate-id <NEW id> --run-id {rid} --input <export.csv> --out "
+             f"{d}/step-01/intake.json\n")
+    assert reads in out and reads in cli(capsys, "status", root)[1]

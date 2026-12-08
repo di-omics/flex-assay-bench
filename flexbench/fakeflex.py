@@ -1,11 +1,12 @@
 """Fake Opentrons robot-server for offline tests and the demo, on 127.0.0.1 only: never a robot.
 
 What it is: the routes robot.py upload, start and pull and followup_run use, shaped like the fake in
-tests/test_robot.py ({data, links, meta}; JSON:API errors): GET /health (name FAKE_MARK), GET and POST /runs,
-GET /runs/<id> and /runs/<id>/commands, POST /runs/<id>/actions, POST /protocols, GET /protocols/<id> and its
-analysis. Each request needs the Opentrons-Version header and is recorded in .requests. Every upload gets the
-constructor's analysis (opentrons analyze output). hold_play_s and drop_next_create lose an answer the way a network
-can; lpc_run, touchscreen and finish stand in for the operator at the App and at the touchscreen.
+tests/test_robot.py ({data, links, meta}; JSON:API errors): GET /health (name FAKE_MARK), GET /instruments (the
+analysis pipettes, for robot status), GET and POST /runs, GET /runs/<id> and /runs/<id>/commands, POST
+/runs/<id>/actions, POST /protocols, GET /protocols/<id> and its analysis. Each request needs the Opentrons-Version
+header and is recorded in .requests. Every upload gets the constructor's analysis (opentrons analyze output).
+hold_play_s and drop_next_create lose an answer the way a network can; lpc_run, touchscreen and finish stand in for the
+operator at the App and at the touchscreen.
 What it is not: a motion or timing simulator (a started run shows the setup commands up to its first step comment,
 a finished run every analysis command, all stamped with the real clock), and not a robot: followup_run reads
 FAKE_MARK on /health as the fake, which only demo folders accept.
@@ -105,6 +106,12 @@ class FakeFlex:
         if (method, path) == ("GET", "/health"):
             return 200, {"name": FAKE_MARK, "robot_serial": self.serial, "robot_model": "OT-3 Standard",
                          "api_version": "fake", "fw_version": "fake", "system_version": "fake"}, None
+        if (method, path) == ("GET", "/instruments"):         # robot status reads it (the sheet's interrupted step 2)
+            pips = self.analysis.get("pipettes") or [{"pipetteName": "fake_pipette", "mount": "left"}]
+            data = [{"mount": p.get("mount"), "instrumentType": "pipette", "instrumentName": p.get("pipetteName"),
+                     "instrumentModel": "fake", "serialNumber": f"FAKE-P{i + 1:04d}",
+                     "subsystem": f"pipette_{p.get('mount')}", "ok": True} for i, p in enumerate(pips)]
+            return 200, {"data": data, "meta": {"cursor": 0, "totalLength": len(data)}}, None
         if (method, path) == ("GET", "/runs"):
             runs = list(self.runs.values())
             data, cur = runs[-int(q["pageLength"]):] if q.get("pageLength") else runs, [r for r in runs if r["current"]]

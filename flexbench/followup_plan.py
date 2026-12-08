@@ -80,7 +80,8 @@ _TIPS_ANCHOR = "# Tips: full racks; the protocol takes tips from column 1 of eac
 _LPC_NOTE = ("Labware Position Check on a partly used rack is not verified on hardware: the App's check may reach "
              "for column 1, which is empty.", "Do the first run with partly used racks in practice mode.",
              "A real run needs tips mode fresh or operator, set by prepare before the first upload; once a step has an "
-             "upload it is frozen, so use a new campaign folder.",
+             "upload it is frozen, so start a new campaign folder (followup init with this folder's step-00 plan and "
+             "intake, then decide, prepare and check there).",
              "Partly used racks serve one run: a practice run takes tips too.")
 
 
@@ -677,26 +678,44 @@ def deck_sheet(resolved: dict, plan: dict, campaign_dir, operator_ok: str | None
         if slot == L.DECK["reservoir"]:
             deck += [f"{'':<61}{w} {name}: {_g(vol)} uL{matched.get(w, '')}" for w, (name, vol) in res.items()]
     deck += [f"  {L.TRASH_SLOT:<5} trash bin", "  Clear these slots (main tip racks this run does not load): "
-             + (", ".join(tips["remove_slots"]) or "none")]
+             + (", ".join(tips["remove_slots"]) or "none"),
+             f"  Label the NEW assay plate ({dest['assay']['slot']}) and NEW standards plate "
+             f"({dest['standards']['slot']}) with the ids you will give reader_packet."]
     sections += [("Deck (every slot not listed stays empty; NEW assay plate and NEW standards plate)", deck),
                  ("Tip racks (check each grid against the rack on the deck)",
                   [line for r in tips["racks"] for line in _grid(r, fresh)])]
     if partly:
         sections.append(("Labware Position Check on partly used racks", ["  " + s for s in _LPC_NOTE]))
+    if not why:                     # a real run is allowed: how a practice run goes first, and what it uses up
+        sections.append(("Practice run, then the real run", [
+            "  A practice run (--mode practice) loads water in place of the cells, kit reagents, master and "
+            "standards: its plates are not read and give no intake.",
+            "  Before the real run, renew: the tip columns the practice run took, NEW assay and standards plates, "
+            f"PCR plate {src['slot']} with tubes R and F, the standards, and a fresh reservoir with cells.",
+            "  Then the run steps below again, with --mode real."]))
     sections += [(f"Run steps (mode: {mode_why})", [
         f"  1. python -m flexbench.followup_run upload --dir {d} --host {host} --mode {mode}",
         f"  2. In the App: Labware Position Check on a run of this protocol (its name holds {tag}); do not press "
         "Start there.",
         "     Set the run's parameters to the main run's before the check: Pipette mount the same, Skip pauses off, "
         "Raise heights (mm) the same; a real dispatch refuses other values.",
+        "     The main run's values: its log from init --main-log (step-00/runs), else that run's parameters in the "
+        "App.",
+        f"     Its run id: python -m flexbench robot runs --host {host} (the idle current run of this protocol, with "
+        "its offsets).",
         f"  3. python -m flexbench.followup_run dispatch --dir {d} --host {host} --mode {mode} --offsets-from-run "
         f"<LPC run id> --go --operator-ok {sha12} --note \"<what you checked, in your own words>\"",
         *([] if why else ["     (real mode without init --main-log: add --expect-mount <left or right>, and "
                           "--expect-lift-mm <mm> if the main run raised heights)"]),
-        f"  4. At the stimulate pause: seal the NEW assay plate, {_g(stim['minutes'] or 0)} min at {stim['where']}, "
+        f"  4. At the first pause, confirm the run: python -m flexbench.followup_run reconcile --dir {d} --host {host} "
+        "lists it (GET only); match it at the robot, then",
+        f"     python -m flexbench.followup_run reconcile --dir {d} --host {host} --confirm-run <first 8+ characters "
+        "of the run id> (pull and the report wait for this).",
+        f"  5. At the stimulate pause: seal the NEW assay plate, {_g(stim['minutes'] or 0)} min at {stim['where']}, "
         f"remove the seal, return it to {dest['assay']['slot']} in the same orientation, resume.",
-        f"  5. At the final detect pause: wait {_g(det['minutes'] or 0)} min at {det['where']}, then RESUME so the "
-        "run ends succeeded; then read both NEW plates (665/620)."]), (
+        f"  6. At the final detect pause: {det['text']}",
+        "     Read both NEW plates on the reader protocol of the main plates (the bridge to the main plate needs it), "
+        "before you resume."]), (
         "If anything is interrupted (restart, kill, Ctrl-C, lost answer)", [
             f"  1. python -m flexbench.followup_run status --dir {d} (OPEN: a dispatch is not reconciled yet; upload, "
             "dispatch and pull refuse until it is).",
@@ -704,14 +723,17 @@ def deck_sheet(resolved: dict, plan: dict, campaign_dir, operator_ok: str | None
             f"--go (python -m flexbench robot status --host {host} shows the current run).",
             f"  3. python -m flexbench.followup_run reconcile --dir {d} --host {host} lists the candidate runs (GET "
             "only).",
-            "  4. Match each at the robot by protocol name (it holds the tag) and start time; an idle run: Start or "
-            "Cancel it at the touchscreen, then reconcile again.",
+            "  4. Match each at the robot by protocol name (it holds the tag) and start time; an idle run: Start it "
+            "only when reconcile offers Start, else Cancel it at the touchscreen, then reconcile again.",
             f"  5. python -m flexbench.followup_run reconcile --dir {d} --host {host} --confirm-run <first 8+ "
             "characters of the run id> (or --confirm-none in its place, only when reconcile offers it).",
-            f"  6. Then python -m flexbench robot watch --host {host} --run <run id> (read-only); pull when it ends."]),
-        ("After the run", [
+            f"  6. Then python -m flexbench robot watch --host {host} --run <run id> --out {d}/step-01/runs "
+            "(read-only); pull when it ends."]),
+        (f"After the {'run' if why else 'REAL run'}", [
+            "  Once reconcile has confirmed the run (step 4):",
             f"  python -m flexbench.followup_run pull --dir {d} --host {host}",
-            "  Read both NEW plates, then make the intake with the NEW plate ids and the reconciled run id:",
+            "  Export both NEW plates' reads (columns plate_id,well,620,665), then make the intake with the NEW plate "
+            "ids and the reconciled run id:",
             f"  python -m flexbench.reader_packet --plan {d}/step-01/plan.json --assay-plate-id <NEW id> "
             f"--standards-plate-id <NEW id> --run-id <reconciled run id> --input export.csv --out "
             f"{d}/step-01/intake.json",

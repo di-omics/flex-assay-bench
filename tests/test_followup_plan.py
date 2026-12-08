@@ -147,8 +147,10 @@ def test_pause_texts_unseal_and_resume(main_plan):
     assert stim.startswith("Seal the NEW assay plate, incubate 60 min at 37 C") and "Return it to" not in stim
     assert stim.endswith(". Remove the seal, return it to B2 in the same orientation, then resume.")
     assert det.startswith("Lid or seal, 60 min") and det.endswith(". Then resume, so the run ends succeeded.")
-    assert ("4. At the stimulate pause: seal the NEW assay plate, 60 min at 37 C, remove the seal, return it to B2 in "
-            "the same orientation, resume.\n") in fp.deck_sheet(res, plan, "camp")
+    sheet = fp.deck_sheet(res, plan, "camp")
+    assert ("5. At the stimulate pause: seal the NEW assay plate, 60 min at 37 C, remove the seal, return it to B2 in "
+            "the same orientation, resume.\n") in sheet
+    assert f"  6. At the final detect pause: {det}\n" in sheet       # round 3 OP-7: the touchscreen's own text
     other, texts = copy.deepcopy(main_plan), {"stimulate": "Seal the assay plate, 60 min at 37 C.",
                                               "detect": "Read both plates, then resume."}
     for op in (op for op in other["ops"] if op["op"] == "pause"):
@@ -272,7 +274,7 @@ def test_deck_sheet(main_plan, tmp_path):
     sha12 = hashlib.sha256(fp.render_followup(plan, res).encode()).hexdigest()[:12]
     every = ("  Every run of this protocol, practice or real, takes {} of the rack in {}: before each run put a rack "
              "there whose {} {} full.\n")
-    for want in ("NEW assay plate", "RESUME", "not verified on hardware", "20 uL master 10 mM + 80 uL DMSO",
+    for want in ("NEW assay plate", "not verified on hardware", "20 uL master 10 mM + 80 uL DMSO",
                  "7 uL master 10 mM + 98 uL DMSO", "this run does not load): A1, B1", f"--operator-ok {sha12}",
                  "t50 rack in A2 (partly used, first full column 5):\n", "--mode practice ",
                  "          .  .  .  .  U  U  U  U  U  U  o  o      . empty   U this run   o left full\n",
@@ -280,8 +282,25 @@ def test_deck_sheet(main_plan, tmp_path):
                  every.format("columns 2-4", "C1", "columns 2-4", "are"),
                  every.format("column 2", "C3", "column 2", "is"),
                  "  A real run needs tips mode fresh or operator, set by prepare before the first upload; once a step "
-                 "has an upload it is frozen, so use a new campaign folder.\n"):
+                 "has an upload it is frozen, so start a new campaign folder (followup init with this folder's step-00 "
+                 "plan and intake, then decide, prepare and check there).\n",
+                 # round 3 OP-5, OP-6, OP-7: confirm the run before pull; where the LPC run id and the main run's
+                 # values come from; the plate labels, the reader protocol and the export columns
+                 "  4. At the first pause, confirm the run: python -m flexbench.followup_run reconcile --dir ",
+                 " --confirm-run <first 8+ characters of the run id> (pull and the report wait for this).\n",
+                 "  Once reconcile has confirmed the run (step 4):\n",
+                 "     Its run id: python -m flexbench robot runs --host <robot IP> (the idle current run of this "
+                 "protocol, with its offsets).\n",
+                 "     The main run's values: its log from init --main-log (step-00/runs), else that run's parameters "
+                 "in the App.\n",
+                 "  Label the NEW assay plate (B2) and NEW standards plate (B3) with the ids you will give "
+                 "reader_packet.\n",
+                 "     Read both NEW plates on the reader protocol of the main plates (the bridge to the main plate "
+                 "needs it), before you resume.\n",
+                 "  Export both NEW plates' reads (columns plate_id,well,620,665), then make the intake",
+                 "/camp/step-01/runs (read-only); pull when it ends.\n", "8. After the run\n"):
         assert want in text, want
+    assert "Practice run, then the real run" not in text and "After the REAL run" not in text     # practice only
     assert text.isascii() and all(ln.startswith("[FIXTURE] ") for ln in text.splitlines())
     assert "A real run uses fresh racks" not in text and "WARNING" not in text
     assert "--operator-ok 0123456789ab --note " in fp.deck_sheet(res, plan, tmp_path, operator_ok="0123456789ab")
@@ -291,6 +310,12 @@ def test_deck_sheet(main_plan, tmp_path):
     assert "NEW full rack, first column 1" in measured and "this run does not load): A2, C1" in measured
     assert every.format("columns 1-6", "A1", "columns 1-6", "are") in measured and "--expect-mount <left or right>" in (
         measured) and "--mode <practice or real> " in measured
+    practice = ("5. Practice run, then the real run\n  A practice run (--mode practice) loads water in place of the "
+                "cells, kit reagents, master and standards: its plates are not read and give no intake.\n  Before the "
+                "real run, renew: the tip columns the practice run took, NEW assay and standards plates, PCR plate D1 "
+                "with tubes R and F, the standards, and a fresh reservoir with cells.\n  Then the run steps below "
+                "again, with --mode real.\n\n6. Run steps (mode: practice or real)\n")       # round 3 OP-2
+    assert practice in measured and "\n8. After the REAL run\n" in measured
     lone = fp.deck_sheet(*resolved(main_plan, "fresh", evidence="measured", decision={       # round 2 PLAN-5
         **REPEAT, "suspect_wells": ["A10", "A11"], "exclude_wells": ["A10", "E11"]}), tmp_path).splitlines()
     warn = ("  WARNING: no clean main anchor at 10 uM is left, so QC cannot bridge this follow-up to the main plate: "
@@ -354,10 +379,10 @@ def test_deck_sheet_commands_parse(main_plan, tmp_path, monkeypatch):
         for k, v in FILL.items():
             text = text.replace(k, v)
         cmds = re.findall(r"python -m .+?(?= \(| lists | shows |$)", text, re.M)
-        assert len(cmds) == text.count("python -m") == 11 and want in text
+        assert len(cmds) == text.count("python -m") == 14 and want in text
         got = dict(map(check, cmds))
         assert set(got) == {*((run, c) for c in ("upload", "dispatch", "status", "reconcile", "pull")),
-                            *((robot, c) for c in ("stop", "status", "watch")),
+                            *((robot, c) for c in ("stop", "status", "watch", "runs")),
                             ("flexbench.reader_packet", None), ("flexbench.followup_report", None)}
         stop, now = got[robot, "stop"], got[robot, "status"]
         assert (stop.run, stop.go, stop.host, now.host) == ("run-0001", True, "127.0.0.1", "127.0.0.1")

@@ -37,8 +37,8 @@ from . import followup_plan as fp
 from . import labware as L
 from .decision_prompt import SCHEMA_TEXT, SYSTEM_PROMPT, PolicyError, assert_no_hidden, validate_decision
 from .followup_io import (FIXTURE_NOTE, PURPOSES, SCHEMAS, Refusal, evidence_of, journal_read, journal_state, labeled,
-                          load_campaign, now, read_json, reads_of, refused, sha256_file, step_dir, step_lock,
-                          write_once, write_replace)
+                          load_campaign, new_campaign, now, read_json, reads_of, refused, sha256_file, step_dir,
+                          step_lock, write_once, write_replace)
 from .sim import Sim, nominal_run
 
 # copied verbatim from cases.make_case (tests/test_followup.py compares them)
@@ -269,8 +269,8 @@ def decide(root, policy="baseline", policy_cmd=None, timeout=600.0) -> dict:
     root = pathlib.Path(root)
     camp, sdir = load_campaign(root), step_dir(root, 1)
     if (sdir / "decision.json").exists():
-        raise Refusal("exists", f"{sdir / 'decision.json'} exists already: one decision per campaign folder (measured "
-                                f"main data start a new folder). {_NS}")
+        raise Refusal("exists", f"{sdir / 'decision.json'} exists already: one decision per campaign folder; for "
+                                f"another decision, {new_campaign(root, camp)}. {_NS}")
     main, intake, inputs, ev = _main_inputs(root, camp)
     if policy_cmd is not None and ev == "measured":
         raise Refusal("policy_simulated_only", "an external policy reads the shared SYSTEM_PROMPT, which says the run "
@@ -315,7 +315,9 @@ def decide(root, policy="baseline", policy_cmd=None, timeout=600.0) -> dict:
     built = (f"{chosen['kind']} {chosen['final_uM']:g} uM {chosen['compound']}, buildable" if chosen
              else f"NOT BUILDABLE [{refusal['code']}]: {refusal['msg']}")
     _say(f"decision  {decision['call']}, next {json.dumps(decision['next'])} ({pol['name']} policy)",
-         f"why       {decision['rationale']}", f"follow-up {built}", f"record    {sdir / 'decision.json'}", evidence=ev)
+         f"why       {decision['rationale']}", f"follow-up {built}", f"record    {sdir / 'decision.json'}",
+         f"next      python -m flexbench.followup prepare --dir {shlex.quote(str(root))}" if chosen else
+         f"next      {new_campaign(root, camp)} (this decision builds no follow-up)", evidence=ev)
     return rec
 
 
@@ -352,6 +354,8 @@ def _decision_record(path: pathlib.Path, main: dict, inputs: dict) -> dict:
     """decision.json as decide wrote it for this campaign: its shape (bad_json), the inputs prepare derives now and,
     when buildable, chosen equal to choose() on its decision again (bad_campaign)."""
     rec, none = read_json(path), type(None)
+    new = new_campaign(path.parent.parent, load_campaign(path.parent.parent))
+    new = new[0].upper() + new[1:]
     built = rec.get("buildable") is True            # decide writes chosen or refusal, never both
     shape = {"inputs": dict, "decision": dict, "buildable": bool, "policy": dict, "label": (str, none),
              "chosen": dict if built else none, "refusal": none if built else dict}
@@ -362,10 +366,10 @@ def _decision_record(path: pathlib.Path, main: dict, inputs: dict) -> dict:
         bad.append(f"decision ({e})")
     if bad:
         raise Refusal("bad_json", f"{path} is not a decision record as decide writes it (wrong or missing: "
-                                  f"{', '.join(bad)}). Start a new campaign folder and run decide there. {_NS}")
+                                  f"{', '.join(bad)}). {new}. {_NS}")
     if rec.get("schema") != SCHEMAS["decision"] or rec["inputs"] != inputs:
         raise Refusal("bad_campaign", f"{path} was not decided on this campaign's main plan and intake: its inputs "
-                                      f"differ. Start a new campaign folder and run decide there. {_NS}")
+                                      f"differ. {new}. {_NS}")
     if rec["buildable"]:
         try:
             again = fp.choose(main, decision)
@@ -375,7 +379,7 @@ def _decision_record(path: pathlib.Path, main: dict, inputs: dict) -> dict:
             diff = again if isinstance(again, str) else "differs in " + ", ".join(
                 k for k in sorted({*again, *rec["chosen"]}) if again.get(k) != rec["chosen"].get(k))
             raise Refusal("bad_campaign", f"{path} records a chosen condition its own decision does not give again "
-                                          f"({diff}). Start a new campaign folder and run decide there. {_NS}")
+                                          f"({diff}). {new}. {_NS}")
     return rec
 
 
@@ -431,7 +435,7 @@ def check(root) -> dict:
     """engine_record of the prepared protocol (spec 3.6): engine.check as written and at lift 1.5 mm, the engine's
     tip wells against expected_picks, the analysis kept beside it as engine_analysis.json -> engine_check.json."""
     root = pathlib.Path(root)
-    load_campaign(root)
+    camp = load_campaign(root)
     sdir = step_dir(root, 1)
     with _locked(sdir):
         res, tag = read_json(sdir / "resolved.json"), (read_json(sdir / "plan.json").get("followup") or {}).get("tag")
@@ -440,6 +444,14 @@ def check(root) -> dict:
             raise Refusal("missing", f"step-01 holds no complete prepare (resolved.json tag {res.get('tag')}, "
                                      f"plan.json tag {tag}, {proto.name} {'present' if proto.is_file() else 'missing'}"
                                      f"): run prepare again. {_NS}")
+        first = next((r for r in journal_read(sdir)[0] if r.get("event") == "upload_sent"), {})
+        off = [f"{p.name} (sha256 {str(first[k])[:12]} then, {sha256_file(p)[:12]} now)" for p, k in (
+            (proto, "protocol_sha256"), (sdir / "plan.json", "plan_sha256")) if first.get(k)
+            and first[k] != sha256_file(p)]
+        if off:                     # the engine record stays the one of the bytes that went to the robot
+            raise Refusal("frozen", f"{' and '.join(off)} changed after this step's first upload: a step is frozen at "
+                                    f"its first upload, so check keeps the engine record of those bytes. Put them "
+                                    f"back, or {new_campaign(root, camp)}. {_NS}")
         rec = fp.engine_record(proto, sdir / "plan.json", analysis_out=sdir / "engine_analysis.json")
         if not rec.get("analysis_file"):
             (sdir / "engine_analysis.json").unlink(missing_ok=True)     # no analysis behind this record
@@ -453,7 +465,10 @@ def check(root) -> dict:
                  f"{not e['lift_diffs']}",
                  f"tip wells  {'ok' if t['ok'] else 'NOT ok'}: {len(t['engine'])} engine picks vs {len(t['expected'])} "
                  f"expected; {rec['pipetting_commands']} aspirate and dispense commands"]
-    _say(*lines, f"record     {sdir / 'engine_check.json'}: {'OK' if rec['ok'] else 'NOT OK'}",
+    d = shlex.quote(str(root))
+    nxt = (f"set the deck by {sdir / 'deck.txt'}, then python -m flexbench.followup_run upload --dir {d} --host "
+           "<robot IP> --mode practice" if rec["ok"] else "fix what the record names, then prepare and check again")
+    _say(*lines, f"record     {sdir / 'engine_check.json'}: {'OK' if rec['ok'] else 'NOT OK'}", f"next       {nxt}",
          evidence=res.get("evidence"))
     return rec
 

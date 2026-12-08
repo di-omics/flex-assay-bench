@@ -31,6 +31,8 @@ RUN, PID, LPC = "run-7f3a9c2e-0002", "proto-5d1e0001", "run-7f3a9c2e-0001"
 ROBOT = {"name": "flex-7", "robot_serial": "FLX-1234", "robot_model": "OT-3 Standard", "base": "http://10.0.0.5:31950",
          "fake": False}
 PARAMS = {"mount": "left", "dry_run": False, "lift_mm": 0.0}
+OFFSETS = [{"definitionUri": f"opentrons/{n}/1", "location": {"slotName": s}, "vector": {"x": 0.1, "y": -0.2, "z": 0.3}}
+           for s, n in (("D2", "nest_12_reservoir_15ml"), ("B2", "corning_96_wellplate_360ul_flat"))]
 T = [f"2030-01-01T12:00:{s:02d}+00:00" for s in (6, 7, 9, 30)]
 COMMANDS = [("comment", {"message": "g001 cells: fresh cells into columns 2-4"}), ("pickUpTip", {}),
             ("aspirate", {"volume": 35.0}), ("dispense", {"volume": 35.0}), ("aspirate", {"volume": 35.0}),
@@ -56,24 +58,27 @@ def measured_intake(plan_path, work: pathlib.Path, seed, ids, run_id, out: pathl
     return out
 
 
-def campaign(tmp: pathlib.Path, fault="A10", measured=False, fu_reads=True, policy_cmd=None) -> pathlib.Path:
-    """A campaign through prepare, plus the follow-up plate's reads (FIXTURE, or measured-named for test 3)."""
+def campaign(tmp: pathlib.Path, fault="A10", measured=False, fu_reads=True, policy_cmd=None, cells=(1.0, 0.8),
+             seeds=(7, 11)) -> pathlib.Path:
+    """A campaign through prepare, plus the follow-up plate's reads (FIXTURE, or measured-named for test 3); cells and
+    seeds: the main plate's and the follow-up plate's cells_scale and fixture seed."""
     tmp.mkdir(parents=True, exist_ok=True)
     plan, root = tmp / "main_plan.json", tmp / "campaign"
     fio.write_once(plan, json.dumps(build(REFERENCE_ONLY), indent=1) + "\n")
     if measured:
-        intake = measured_intake(plan, tmp / "main", 7, MAIN_IDS, "run-main-1", tmp / "main_intake.json",
-                                 fault_well=fault)
+        intake = measured_intake(plan, tmp / "main", seeds[0], MAIN_IDS, "run-main-1", tmp / "main_intake.json",
+                                 fault_well=fault, cells_scale=cells[0])
         fu.init(root, plan, intake, "experiment")
     else:
-        fu.init(root, plan, fu.make_fixture(plan, tmp / "main", 7, fault_well=fault)["intake"], "demo")
+        fu.init(root, plan, fu.make_fixture(plan, tmp / "main", seeds[0], fault_well=fault,
+                                            cells_scale=cells[0])["intake"], "demo")
     fu.decide(root, policy_cmd=policy_cmd)
     fu.prepare(root)
     s1 = root / "step-01"
     if fu_reads and measured:
-        measured_intake(s1 / "plan.json", tmp / "fu", 11, FU_IDS, RUN, s1 / "intake.json", cells_scale=0.8)
+        measured_intake(s1 / "plan.json", tmp / "fu", seeds[1], FU_IDS, RUN, s1 / "intake.json", cells_scale=cells[1])
     elif fu_reads:
-        fu.make_fixture(s1 / "plan.json", s1, 11, cells_scale=0.8)
+        fu.make_fixture(s1 / "plan.json", s1, seeds[1], cells_scale=cells[1])
     return root
 
 
@@ -96,13 +101,15 @@ def real_run(root: pathlib.Path) -> None:
     s1 = root / "step-01"
     res = fio.read_json(s1 / "resolved.json")
     sha, name = fio.sha256_file(s1 / res["protocol_file"]), res["protocol_name"]
-    did = f"d-20300101T120005Z-{res['tag']}"
+    did, plan_sha = f"d-20300101T120005Z-{res['tag']}", fio.sha256_file(s1 / "plan.json")
     fio.journal_append(s1, "upload_sent", mode="real", protocol_file=res["protocol_file"], protocol_sha256=sha,
-                       evidence="measured", robot=ROBOT)
+                       plan_sha256=plan_sha, evidence="measured", robot=ROBOT)
     fio.journal_append(s1, "upload_returned", rc=0, protocol_id=PID, known=False, verified=True, protocol_sha256=sha,
                        printed=[])
     fio.journal_append(s1, "start_sent", dispatch_id=did, mode="real", tag=res["tag"], protocol_id=PID,
-                       protocol_name=name, protocol_sha256=sha, offsets_from_run=LPC, lpc_parameters=PARAMS,
+                       protocol_name=name, protocol_sha256=sha, plan_sha256=plan_sha, offsets_from_run=LPC,
+                       lpc_parameters=PARAMS, lpc_offsets=[{"definitionUri": o["definitionUri"], "slot":
+                                                            o["location"]["slotName"]} for o in OFFSETS],
                        expected_parameters=PARAMS, expected_from="the main run log", operator_ok=sha[:12],
                        note="deck matches the sheet", robot=ROBOT, runs_before=[LPC], evidence="measured")
     fio.journal_append(s1, "start_returned", dispatch_id=did, rc=0, created_run_id=RUN,
@@ -112,7 +119,8 @@ def real_run(root: pathlib.Path) -> None:
     cmds = [{"id": f"{RUN}-command-{i:04d}", "commandType": t, "params": p, "status": "succeeded", "createdAt": T[1],
              "startedAt": T[1], "completedAt": T[2], "error": None} for i, (t, p) in enumerate(COMMANDS)]
     run = {"id": RUN, "protocolId": PID, "status": "succeeded", "current": False, "createdAt": T[0], "startedAt": T[1],
-           "completedAt": T[3], "errors": [], "labwareOffsets": [{"id": f"{RUN}-offset-0"}],
+           "completedAt": T[3], "errors": [],
+           "labwareOffsets": [dict(o, id=f"{RUN}-offset-{i}") for i, o in enumerate(OFFSETS)],
            "runTimeParameters": [{"variableName": k, "value": v} for k, v in PARAMS.items()]}
     fio.write_replace(s1 / "runs" / f"{RUN}.json", {
         "data": run, "links": {}, "commands": {"data": cmds, "meta": {"cursor": 0, "totalLength": len(cmds)}},
@@ -275,6 +283,9 @@ BAD_RUNS = [        # one change to a passing real run -> section 2's verdict an
     pytest.param((repull(lambda d: d["protocol"]["files"][0].update(name="other.py")),), "FAIL", {"protocol"},
                  id="other-protocol-file"),
     pytest.param((resent(protocol_sha256="0" * 64),), "FAIL", {"bytes"}, id="other-bytes-sent"),
+    pytest.param((repull(lambda d: d["data"].update(labwareOffsets=d["data"]["labwareOffsets"][:1])),), "FAIL",
+                 {"offsets"}, id="offset-missing"),                  # RS3-4: robot start ran with fewer offsets
+    pytest.param((repull(lambda d: d["data"].update(labwareOffsets=[])),), "FAIL", {"offsets"}, id="no-offsets"),
     pytest.param((hand_row,), "FAIL", {"journal"}, id="hand-typed-row"),
     pytest.param((second_dispatch,), "OPEN", set(), id="dispatch-open")]
 
@@ -377,7 +388,8 @@ def test_qc_pass_needs_everything(tmp_path, monkeypatch):
             (lambda x: x["journal"].update(rows=[r for r in x["journal"]["rows"]
                                                  if r["event"] not in ("reconciled", "pulled")]),
              "FAIL", {"execution", "run id"}),
-            (lambda x: fu_data(x).update(complete=False), "FAIL", {"coverage", *LIMIT_CHECKS, "bridged value"}),
+            (lambda x: fu_data(x).update(complete=False), "FAIL",
+             {"coverage", *LIMIT_CHECKS, "bridged value", "bridge in range"}),
             (lambda x: x.update(resolved=None), "FAIL", {"records bound", "execution"}),
             (lambda x: x.update(intake=None), "NO DATA", set())):
         sec = qc(change)
@@ -512,3 +524,121 @@ def test_label_conflict(tmp_path, capsys):
     with pytest.raises(fio.Refusal) as e:
         frep.load_inputs(root)
     assert e.value.code == "intake_label_conflict"
+
+
+# ------------------------------------------------------------------ round 3
+@pytest.mark.parametrize("cells, seeds", [((8.0, 5.0), (7, 11)), ((12.0, 12.0), (12, 1012))], ids=["c6", "12x"])
+def test_bridge_groups_must_sit_on_their_standard_curve(tmp_path, cells, seeds):
+    """Round 3 SCI-1: the bridge reads nM off each plate's own standard curve; a bridge group outside IC5..IC95 of its
+    plate's curve, or a clipped well, gives no bridged value (out_of_range) and QC FAIL, where QC used to PASS. The
+    demo levels stay inside (test_qc_pass_needs_everything)."""
+    root = campaign(tmp_path, measured=True, cells=cells, seeds=seeds)
+    engine_record(root)
+    real_run(root)
+    rep = frep.build_report(root)
+    qc, b = rep["qc"], rep["qc"]["bridge"]
+    assert qc["verdict"] == "FAIL" and {"bridge in range", "bridged value"} <= failed(qc), failed(qc)
+    assert (b["value_IP1_nM"], b["reason"], qc["refit"]["after"]) == (None, "out_of_range", None)
+    detail = next(c["detail"] for c in qc["checks"] if c["name"] == "bridge in range")
+    assert "outside or clipped: " in detail and verdicts(rep)[:2] == ("PASS", "PASS (real)"), detail
+
+
+def test_bridge_range_inside_at_the_demo_levels(real_campaign):
+    """Round 3 SCI-1: at the demo levels each plate's bridge groups sit inside its curve's IC5..IC95."""
+    qc = frep.build_report(real_campaign)["qc"]
+    b, rng = qc["bridge"], qc["bridge"]["range"]
+    assert qc["verdict"] == "PASS" and rng["main"]["out"] == rng["followup"]["out"] == []
+    assert rng["main"]["ic5_nM"] < b["main_vehicle"] < b["main_reference"] < rng["main"]["ic95_nM"]
+
+
+def test_potency_caveat_off_the_plateau(tmp_path, real_campaign):
+    """Round 3 SCI-2: a condition off the curve's plateau ((F - V_fu) / (R_fu - V_fu) below 0.9) bridges only if the
+    follow-up cells keep the main plate's potency, which this plate does not check: the bridge and refit lines say so,
+    and report.json carries potency_checked false. A plateau repeat carries no such note."""
+    root = campaign(tmp_path, fault=None, measured=True)
+    engine_record(root)
+    real_run(root)
+    j, txt = frep.write_report(root)
+    caveat = ("; assumes the follow-up cells have the main plate's potency; not checked on this plate (a 1.4-fold "
+              "potency change between days moves this value about 15 percent)")
+    noted = [ln.split()[0] for ln in txt.read_text().splitlines() if ln.endswith(caveat)]
+    assert noted == ["bridge", "refit"], noted
+    b = fio.read_json(j)["qc"]["bridge"]
+    assert b["fraction_of_window"] < frep.PLATEAU and b["potency_checked"] is False and b["value_IP1_nM"] is not None
+    plateau = frep.build_report(real_campaign)["qc"]
+    assert plateau["bridge"]["fraction_of_window"] >= frep.PLATEAU and plateau["bridge"]["potency_checked"] is False
+    assert not any(frep._POTENCY in f for f in plateau["findings"])
+
+
+def test_bridged_value_carries_an_interval(real_campaign):
+    """Round 3 SCI-3: the bridged value has an interval from the wells' spread (about 95 percent, first order); with
+    one clean anchor left (a suspect anchor), the line says so."""
+    inp = frep.load_inputs(real_campaign)
+    sec = frep.qc_section(inp, frep.execution_section(inp))
+    line = next(f for f in sec["findings"] if f.startswith("bridge "))
+    assert ", about 95 percent from the wells' spread) (anchors A11, E11: " in line, line
+    b, ci = sec["bridge"], sec["bridge"]["interval"]
+    assert ci["anchors"] == 2 and 0.02 < ci["half_width_IP1_nM"] / b["value_IP1_nM"] < 0.2, ci
+    assert f" IP1 nM on the main plate's scale (+-{ci['half_width_IP1_nM']:.1f}, about 95 percent from the wells' " \
+           "spread) (anchors A11, E11: " in line, line
+    x = copy.deepcopy(inp)
+    x["decision"]["data"]["decision"].update(suspect_wells=["A11"])
+    one = frep.qc_section(x, frep.execution_section(x))
+    assert one["bridge"]["anchors"] == ["E11"] and one["bridge"]["interval"]["anchors"] == 1
+    assert ", 1 anchor: its spread taken from the follow-up reference bridge) (anchors E11: " in next(
+        f for f in one["findings"] if f.startswith("bridge "))
+
+
+def swapped_after_run(root: pathlib.Path) -> None:
+    """plan.json edited after the run (the reference bridge and condition groups swapped), its engine record made
+    again and the intake made again from it: every record names the edited plan, the run's start_sent excepted."""
+    def swap(plan: dict) -> None:
+        for m in plan["assay_map"].values():
+            m["group"] = {"reference_bridge": "condition", "condition": "reference_bridge"}.get(m.get("group"),
+                                                                                                m.get("group"))
+    s1 = root / "step-01"
+    edited("step-01/plan.json", swap)(root)
+    engine_record(root)
+    (s1 / "intake.json").unlink()
+    measured_intake(s1 / "plan.json", root.parent / "fu-again", 11, FU_IDS, RUN, s1 / "intake.json", cells_scale=0.8)
+
+
+def test_plan_json_edited_after_the_run(real_campaign, tmp_path):
+    """Round 3 REC-1: the plan the robot ran is the plan.json of the first upload (sha256 in upload_sent and
+    start_sent). Edited after the run, checked and read again, section 1 fails its frozen check and QC its records
+    bound, where both used to PASS."""
+    root = tmp_path / "campaign"
+    shutil.copytree(real_campaign, root)
+    swapped_after_run(root)
+    rep = frep.build_report(root)
+    sw, qc = rep["software_replay"], rep["qc"]
+    assert (sw["verdict"], failed(sw)) == ("FAIL", {"frozen"}), [c for c in sw["checks"] if not c["ok"]]
+    assert "NOT the bytes of this step's first upload: plan.json " in next(
+        c["detail"] for c in sw["checks"] if c["name"] == "frozen")
+    assert (qc["verdict"], failed(qc)) == ("FAIL", {"records bound"}), [c for c in qc["checks"] if not c["ok"]]
+    assert "is not the plan the run's start_sent recorded" in next(
+        c["detail"] for c in qc["checks"] if c["name"] == "records bound")
+
+
+def test_no_data_and_practice_run_hints(real_campaign, tmp_path):
+    """Round 3 OP-2, OP-8: QC NO DATA says how the intake is made (the real run's reads with its run id, or FIXTURE
+    reads); an intake made with a reconciled practice run's id says to make it again from the real run's reads."""
+    inp = frep.load_inputs(real_campaign)
+    x = copy.deepcopy(inp)
+    x["intake"] = None
+    sec = frep.qc_section(x, frep.execution_section(x))
+    assert (sec["verdict"], sec["findings"]) == ("NO DATA", [
+        "no follow-up reader intake: read both NEW plates of the real run, then python -m flexbench.reader_packet "
+        f"--plan step-01/plan.json ... --run-id {RUN} --out step-01/intake.json"])
+    x = copy.deepcopy(inp)
+    x["journal"]["rows"].append({"event": "reconciled", "dispatch_id": "d-practice", "run_id": "run-practice-1",
+                                 "mode": "practice", "status": "succeeded", "started_at": T[0]})
+    x["intake"]["data"]["run_ids"].update(assay="run-practice-1")
+    sec = frep.qc_section(x, frep.execution_section(x))
+    assert next(c["detail"] for c in sec["checks"] if c["name"] == "run id") == (
+        f"intake run run-practice-1 vs reconciled run {RUN}; run-practice-1 is the reconciled PRACTICE run: move "
+        f"step-01/intake.json aside and make it again from the real run's reads with --run-id {RUN}")
+    fx = frep.build_report(campaign(tmp_path, fu_reads=False))["qc"]
+    assert (fx["verdict"], fx["findings"]) == ("NO DATA", [
+        "no follow-up reader intake: FIXTURE reads become step-01/FIXTURE_intake.json (python -m flexbench.followup "
+        "fixture --plan step-01/plan.json --out step-01 --seed <n>)"])

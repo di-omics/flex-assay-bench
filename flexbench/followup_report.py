@@ -34,11 +34,16 @@ from . import followup_plan as fp
 from .followup_io import (FIXTURE_NOTE, JOURNAL, SCHEMAS, Refusal, evidence_of, fixture_markers, journal_read,
                           journal_state, labeled, load_campaign, now, read_json, reads_of, refused, sha256_file,
                           step_dir, step_lock, write_replace)
-from .robot import TERMINAL
+from .robot import TERMINAL, offset_slot
 
 QC_LIMITS = {"ratio_cv_max": 0.10, "std_pair_cv_max": 0.10, "z_prime_min": 0.5, "donor_only_max_frac": 0.10,
              "std_neg_max_frac": 0.10, "std_ic50_fold_max": 2.0, "window_ratio_min": 0.5, "window_ratio_max": 2.0}
 CV_GROUPS = ("vehicle", "reference_bridge", "condition")
+RANGE_Q = (0.05, 0.95)      # a bridge group's mean lies between IC5 and IC95 of its plate's standard curve
+CLIP_NM = 1e5               # analyze.responses clips the inverted standard curve here (and at 0)
+PLATEAU = 0.9               # (F - V_fu) / (R_fu - V_fu) below this: the bridged value leans on equal potency
+_POTENCY = ("assumes the follow-up cells have the main plate's potency; not checked on this plate (a 1.4-fold "
+            "potency change between days moves this value about 15 percent)")
 _SECTIONS = (("software_replay", "SOFTWARE REPLAY"), ("execution", "ACTUAL EXECUTION"), ("qc", "QC"))
 _NS = "No report was written. Nothing was sent to the robot."
 
@@ -247,6 +252,15 @@ def software_section(inp: dict) -> dict:
                                                f"operator OK code) and plan {_s(E.get('plan_sha256'))} " + (
                                                    "are the files on disk" if same else
                                                    "are NOT the files on disk: run check again")))
+    first = next((r for r in inp["journal"]["rows"] if r.get("event") == "upload_sent"), None)
+    if first is not None:           # a step is frozen at its first upload: these bytes went to the robot
+        now = {"protocol_sha256": (pr or {}).get("sha256"), "plan_sha256": _sha(inp, "plan")}
+        off = [f"{n} {_s(now[k])} (first upload {_s(first.get(k))})" for n, k in (
+            ("protocol", "protocol_sha256"), ("plan.json", "plan_sha256")) if first.get(k) and first[k] != now[k]]
+        checks.append(_check("frozen", not off, "the protocol and plan.json are the bytes of this step's first upload"
+                             if not off else f"NOT the bytes of this step's first upload: {', '.join(off)}; the step "
+                                             "is frozen there, so put those files back (followup check refuses a "
+                                             "frozen step whose files changed)"))
     if E is None:
         todo("engine", "step-01/engine_check.json", "check")
         todo("tip wells", "step-01/engine_check.json", "check")
@@ -278,6 +292,19 @@ def _robot(rb: dict | None) -> tuple[dict | None, str]:
                    + (": the FAKE robot of the offline demo and tests, so no verdict" if ident["fake"] else ""))
 
 
+def _sent(inp: dict, run: dict | None) -> dict:
+    """The start_sent row of run's dispatch; an adopted run's own reconciled row (it names its protocol and plan)."""
+    if not run:
+        return {}
+    return next((r for r in inp["journal"]["rows"] if r.get("event") == "start_sent"
+                 and r.get("dispatch_id") == run.get("dispatch_id")), run if run.get("adopted") else {})
+
+
+def _offset_keys(offsets) -> set:
+    return {(o.get("definitionUri"), o["slot"] if "slot" in o else offset_slot(o)) for o in offsets or []
+            if isinstance(o, dict)}
+
+
 def execution_section(inp: dict) -> dict:
     """From the journal and the pulled run log only (spec 9 item 2), plus the engine record's pipetting count."""
     j, eng, res = inp["journal"], _data(inp, "engine") or {}, _data(inp, "resolved") or {}
@@ -289,8 +316,8 @@ def execution_section(inp: dict) -> dict:
     sent = {r.get("dispatch_id"): r for r in events("start_sent")}
     back, closed = ({r.get("dispatch_id"): r for r in events(n)} for n in ("start_returned", "reconciled"))
     started = [r for r in st["runs"] if r.get("started_at")]
-    run = started[-1] if started else None
-    s = sent.get(run.get("dispatch_id")) or {} if run else {}
+    run = st["spent_by"] or (started[-1] if started else None)      # the run that spent the decision reads first
+    s = _sent(inp, run)
     robot, line = _robot(s.get("robot") or next((r.get("robot") for r in events("upload_sent")), None))
     ups = events("upload_returned")
     good = [u for u in ups if u.get("rc") == 0 and u.get("verified") is True]
@@ -315,8 +342,9 @@ def execution_section(inp: dict) -> dict:
         return {**sec, "verdict": "OPEN", "findings": findings + ["a dispatch is OPEN: python -m flexbench.followup_run"
                                                                    " reconcile first"]}
     if run is None:
-        return {**sec, "verdict": "NOT RUN", "findings": findings + ["no reconciled run with a start: no robot ran "
-                                                                      "this follow-up"]}
+        return {**sec, "verdict": "NOT RUN", "findings": findings + [
+            "no started run is reconciled in this journal (a run started outside followup_run dispatch counts once "
+            "reconcile --adopt-run records it)"]}
     rid, mode = run.get("run_id"), run.get("mode")
     pulled = [p for p in st["pulled"] if p.get("run_id") == rid]
     p, log = (pulled[-1] if pulled else None), inp["run_logs"].get(rid)
@@ -351,6 +379,9 @@ def execution_section(inp: dict) -> dict:
                 for k, v in (s.get(src) or {}).items() if params.get(k) != v]
         if mode == "real" and params.get("dry_run") is not False:
             diff.append(f"dry_run {_v(params.get('dry_run'))} in a real run")
+        want = s.get("lpc_offsets")             # the LPC run's offsets dispatch copied: (definitionUri, slot)
+        short = sorted(_offset_keys(want) - _offset_keys(data.get("labwareOffsets")), key=str) if want is not None \
+            else []
         findings += [f"run        {rid} ({mode}): {data.get('status')}; created {data.get('createdAt')}, started "
                      f"{info['started_at']}, completed {data.get('completedAt')}",
                      "parameters " + (", ".join(f"{k} {_v(v)}" for k, v in params.items()) or "none")
@@ -375,7 +406,16 @@ def execution_section(inp: dict) -> dict:
                    + (f": {'; '.join(parsed['failed'][:3])}" if parsed["failed"] else "")),
             _check("pipetting", pip == eng.get("pipetting_commands"), f"{pip} of {_g(eng.get('pipetting_commands'))} "
                                                                      "aspirate and dispense commands (engine record)"),
-            _check("parameters", not diff, "as start_sent journaled them" if not diff else ", ".join(diff))]
+            _check("parameters", not diff, "as start_sent journaled them" if not diff else ", ".join(diff)),
+            _check("offsets", want is not None and not short, f"{info['offsets']} labware offsets in the run" + (
+                f", none missing of the {len(want)} from LPC run {s.get('offsets_from_run')}" if want is not None
+                and not short else f"; missing {', '.join(f'{u} in {sl}' for u, sl in short)} of LPC run "
+                                   f"{s.get('offsets_from_run')}" if short else
+                "; start_sent journaled no LPC offsets to compare")),
+            _check("dispatch", not run.get("adopted"), f"run {rid} went through followup_run dispatch "
+                                                       f"{run.get('dispatch_id')}" if not run.get("adopted") else
+                   f"run {rid} was started outside followup_run dispatch ({run.get('by')}): no operator OK, mount, "
+                   "lift or Skip pauses check came before it started")]
     verdict = ("FAKE ROBOT (no verdict)" if robot and robot["fake"] else
                "FAIL" if any(c["ok"] is False for c in checks) else
                "NOT PULLED" if any(c["ok"] is None for c in checks) else f"PASS ({mode})")
@@ -423,30 +463,67 @@ def _decision(decision: dict) -> dict:
     return decision["decision"] if isinstance(decision.get("decision"), dict) else decision
 
 
-def bridge(main_plan, main_resp, decision, fu_plan, fu_resp, bridge_uM, *, main_curve_ok=True, fu_curve_ok=True
-           ) -> dict:
+def _span(sc: dict, groups: dict) -> dict:
+    """IC5..IC95 of standard curve sc (IC_q = IC50 x (q / (1 - q))^(1 / hill)) and each group (name -> responses) whose
+    mean lies outside it or that holds a clipped well (0 or CLIP_NM), as "name mean (n clipped)"."""
+    lo, hi = (sc["ic50_nM"] * (q / (1.0 - q)) ** (1.0 / sc["hill"]) for q in RANGE_Q)
+    out = []
+    for g, xs in groups.items():
+        m, clipped = _mean(xs), sum(x <= 0.0 or x >= CLIP_NM for x in xs)
+        if m is not None and (clipped or not lo <= m <= hi):
+            out.append(f"{g} {m:.1f}" + (f" ({clipped} clipped)" if clipped else ""))
+    return {"ic5_nM": lo, "ic95_nM": hi, "out": out}
+
+
+def _interval(xs: list, g: float) -> dict | None:
+    """About 95 percent (1.96 standard errors) of the bridged value from the spread of its 5 groups (V_main, the
+    anchors, V_fu, R_fu, F), first order (delta method). With 1 anchor, that well's spread is R_fu's CV."""
+    if not xs[1] or any(len(x) < 2 for i, x in enumerate(xs) if i != 1):
+        return None
+    (vm, rm, vf, rf, f), sd = map(_mean, xs), [statistics.stdev(x) if len(x) > 1 else None for x in xs]
+    sd[1] = sd[1] if sd[1] is not None else sd[3] / rf * rm
+    w, se = rm - vm, [s / math.sqrt(len(x)) for s, x in zip(sd, xs)]
+    d = (1 - g, g, w * (f - rf) / (rf - vf) ** 2, -w * (f - vf) / (rf - vf) ** 2, w / (rf - vf))
+    return {"half_width_IP1_nM": 1.96 * math.sqrt(sum((a * b) ** 2 for a, b in zip(d, se))), "anchors": len(xs[1])}
+
+
+def bridge(main_plan, main_resp, decision, fu_plan, fu_resp, bridge_uM, *, main_curve_ok=True, fu_curve_ok=True,
+           main_curve=None, fu_curve=None) -> dict:
     """The condition on the main plate's scale (spec 4.6): y = V_main + (F - V_fu) / (R_fu - V_fu) x (R_main - V_main),
     R_main from the main plate's clean dose wells at bridge_uM (no suspect or excluded well). value None with a
-    reason: std_curve_failed, no_clean_anchor, missing_wells (a group with no response) or no_window."""
+    reason: std_curve_failed, no_clean_anchor, missing_wells (a group with no response), out_of_range (given both
+    plates' standard curves: a bridge group outside IC5..IC95 of its own plate's curve, or clipped) or no_window."""
     d = _decision(decision)
     drop = {str(w).strip().upper() for k in ("suspect_wells", "exclude_wells") for w in d.get(k) or []}
     anchors = fp.bridge_anchors(main_plan, d, bridge_uM)
     veh = [w for w, m in main_plan["assay_map"].items() if m.get("kind") == "vehicle" and w in main_resp
            and w not in drop]
-    vm, rm = _mean([main_resp[w] for w in veh]), _mean([main_resp[w] for w in anchors if w in main_resp])
-    vf, rf, f = (_mean([fu_resp[w] for w, m in fu_plan["assay_map"].items() if m.get("group") == g and w in fu_resp])
-                 for g in CV_GROUPS)
+    groups = {"main vehicle": [main_resp[w] for w in veh], "main anchors": [main_resp[w] for w in anchors
+                                                                            if w in main_resp],
+              **{f"follow-up {g.replace('_', ' ')}": [fu_resp[w] for w, m in fu_plan["assay_map"].items()
+                                                      if m.get("group") == g and w in fu_resp] for g in CV_GROUPS}}
+    xs = list(groups.values())
+    vm, rm, vf, rf, f = map(_mean, xs)
     out = {"value_IP1_nM": None, "anchors": anchors, "main_vehicle": vm, "main_reference": rm, "fu_vehicle": vf,
-           "fu_reference": rf, "fu_condition": f, "window_ratio": None, "reason": None}
+           "fu_reference": rf, "fu_condition": f, "window_ratio": None, "reason": None, "range": None,
+           "fraction_of_window": None, "potency_checked": False, "interval": None}
     if not (main_curve_ok and fu_curve_ok):
         return {**out, "reason": "std_curve_failed"}
+    if main_curve and fu_curve:
+        names = list(groups)
+        out["range"] = {"main": _span(main_curve, {k: groups[k] for k in names[:2]}),
+                        "followup": _span(fu_curve, {k: groups[k] for k in names[2:]})}
     if rm is None:
         return {**out, "reason": "no_clean_anchor"}
     if None in (vm, vf, rf, f):
         return {**out, "reason": "missing_wells"}
+    if out["range"] and (out["range"]["main"]["out"] or out["range"]["followup"]["out"]):
+        return {**out, "reason": "out_of_range"}
     if rf <= vf or rm <= vm:
         return {**out, "reason": "no_window"}
-    return {**out, "value_IP1_nM": vm + (f - vf) / (rf - vf) * (rm - vm), "window_ratio": (rf - vf) / (rm - vm)}
+    g = (f - vf) / (rf - vf)
+    return {**out, "value_IP1_nM": vm + g * (rm - vm), "window_ratio": (rf - vf) / (rm - vm), "fraction_of_window": g,
+            "interval": _interval(xs, g)}
 
 
 def refit(main_plan, main_resp, decision, chosen, y) -> dict:
@@ -469,11 +546,16 @@ def refit(main_plan, main_resp, decision, chosen, y) -> dict:
     return {**out, "exclude": sorted(exclude), "after": after}
 
 
-def _unbound(inp: dict) -> list[str]:
+def _unbound(inp: dict, sent: dict | None = None) -> list[str]:
     """Each record QC reads that the others do not name, as a phrase naming it; [] when all are bound. The main plan
     and intake: campaign.json and decision.json inputs; decision.json: resolved.json and plan.json; resolved.json:
-    its own tag (tag_of) and plan.json's."""
+    its own tag (tag_of) and plan.json's; plan.json: the engine record's plan_sha256 and, for a reconciled run, its
+    start_sent's (the plan frozen at upload), so plan.json edited after the run and checked again is not bound."""
     camp, D, R, P = inp["campaign"], *(_data(inp, k) for k in ("decision", "resolved", "plan"))
+    E, plan_sha = _data(inp, "engine"), _sha(inp, "plan")
+    ran = [n for n, v, use in (("the engine record", (E or {}).get("plan_sha256"), E is not None),
+                               ("the run's start_sent", (sent or {}).get("plan_sha256"), sent is not None))
+           if use and v != plan_sha]
     names = {"main_plan": f"the main plan {_at(camp, 'main', 'plan', 'file')}",
              "main_intake": f"the main intake {_at(camp, 'main', 'intake', 'file')}",
              **{k: f"step-01/{k}.json" for k in ("decision", "resolved", "plan")}}
@@ -488,6 +570,8 @@ def _unbound(inp: dict) -> list[str]:
         out.append(f"step-01/resolved.json was edited after prepare (its fields give tag {fp.tag_of(R)})")
     if R.get("tag") != _at(P, "followup", "tag"):
         out.append(f"step-01/plan.json carries tag {_at(P, 'followup', 'tag')}, resolved.json {R.get('tag')}")
+    if ran:
+        out.append(f"step-01/plan.json ({_s(plan_sha)}) is not the plan {' and '.join(ran)} recorded")
     return out
 
 
@@ -501,12 +585,19 @@ def _limit(name: str, v, lo: str | None = None, hi: str | None = None) -> dict:
 def qc_section(inp: dict, execution: dict) -> dict:
     """Spec 4.6: NO DATA without a follow-up intake; FIXTURE (no verdict) with fixture evidence (everything still
     shown); else PASS when every check holds, records bound among them, FAIL with the failed checks listed."""
-    fi = inp["intake"]
+    fi, run = inp["intake"], execution.get("run") or {}
     sec = {"verdict": "NO DATA", "intake": None, "limits": dict(QC_LIMITS), "metrics": None, "bridge": None,
            "refit": None, "findings": [], "checks": []}
     if fi is None:
-        sec["findings"].append("no follow-up reader intake: measured reads become step-01/intake.json (python -m "
-                               "flexbench.reader_packet --plan step-01/plan.json ...)")
+        sec["findings"].append(
+            "no follow-up reader intake: FIXTURE reads become step-01/FIXTURE_intake.json (python -m "
+            "flexbench.followup fixture --plan step-01/plan.json --out step-01 --seed <n>)"
+            if _evidence(inp) == "fixture" else
+            "no follow-up reader intake: read both NEW plates of the real run, then python -m flexbench.reader_packet "
+            f"--plan step-01/plan.json ... --run-id {run.get('id')} --out step-01/intake.json"
+            if run.get("mode") == "real" else
+            "no follow-up reader intake: the reads of a reconciled REAL run become step-01/intake.json (python -m "
+            "flexbench.reader_packet --plan step-01/plan.json ... --run-id <that run>); a practice run's give none")
         return sec
     data, mi = fi["data"], _data(inp, "main_intake") or {}
     P, D, R = (_data(inp, k) for k in ("plan", "decision", "resolved"))
@@ -514,10 +605,16 @@ def qc_section(inp: dict, execution: dict) -> dict:
     ev = {"main intake": evidence_of(camp_intake, mi), "decision": evidence_of(D) if D else "missing",
           "follow-up intake": evidence_of(data, {"file": fi["file"]})}
     counts, prov, ids = (data.get(k) or {} for k in ("planned_well_counts", "plan_provenance", "physical_plate_ids"))
-    mids, run_id = mi.get("physical_plate_ids") or {}, (execution.get("run") or {}).get("id")
+    mids, run_id = mi.get("physical_plate_ids") or {}, run.get("id")
     got_id, plan_sha = (data.get("run_ids") or {}).get("assay"), _sha(inp, "plan")
     n_plan = len((P or {}).get("assay_map") or {})
-    reused, unbound = sorted({str(v) for v in ids.values()} & {str(v) for v in mids.values()}), _unbound(inp)
+    rows = inp["journal"]["rows"]
+    reconciled = next((r for r in journal_state(rows)["runs"] if r.get("run_id") == run_id), None)
+    practice = {r.get("run_id") for r in journal_state(rows)["runs"] if r.get("mode") == "practice"}
+    reused = sorted({str(v) for v in ids.values()} & {str(v) for v in mids.values()})
+    unbound = _unbound(inp, _sent(inp, reconciled) if reconciled else None)
+    redo = (f"; {got_id} is the reconciled PRACTICE run: move {fi['file']} aside and make it again from the real run's "
+            f"reads with --run-id {run_id}" if got_id in practice and got_id != run_id and run_id else "")
     sec["intake"] = {"file": fi["file"], "sha256": fi["sha256"], "evidence": ev["follow-up intake"],
                      "complete": data.get("complete"), "recorded": counts.get("recorded"),
                      "expected": data.get("expected_wells"), "physical_plate_ids": ids, "run_ids": data.get("run_ids"),
@@ -529,7 +626,7 @@ def qc_section(inp: dict, execution: dict) -> dict:
         _check("execution", execution.get("verdict") == "PASS (real)",
                f"section 2 is {execution.get('verdict')}; a QC verdict needs PASS (real)"),
         _check("run id", bool(run_id) and got_id == run_id,
-               f"intake run {got_id} vs reconciled run {run_id or 'none'}"),
+               f"intake run {got_id} vs reconciled run {run_id or 'none'}{redo}"),
         _check("plan", prov.get("mode") == "archived_plan" and plan_sha is not None and prov.get("sha256") == plan_sha,
                f"intake made from plan {_s(prov.get('sha256'))}; step-01/plan.json is {_s(plan_sha)}"),
         _check("coverage", data.get("complete") is True
@@ -546,9 +643,10 @@ def qc_section(inp: dict, execution: dict) -> dict:
         main_plan, top = inp["main_plan"]["data"], ((R or P.get("followup") or {}).get("bridge") or {}).get("final_uM")
         mresp, minfo = analyze.responses(main_plan, reads_of(mi))
         freads = reads_of(data)
-        m = qc_metrics(P, freads, minfo)
-        b = bridge(main_plan, mresp, D.get("decision") or {}, P, analyze.responses(P, freads)[0], float(top),
-                   main_curve_ok=m["main_std_curve_ok"], fu_curve_ok=m["std_curve_ok"])
+        m, (fresp, finfo) = qc_metrics(P, freads, minfo), analyze.responses(P, freads)
+        b = bridge(main_plan, mresp, D.get("decision") or {}, P, fresp, float(top),
+                   main_curve_ok=m["main_std_curve_ok"], fu_curve_ok=m["std_curve_ok"],
+                   main_curve=minfo.get("standard_curve"), fu_curve=finfo.get("standard_curve"))
         m["window_ratio"], why = b["window_ratio"], b["reason"]
         if D.get("chosen"):
             r = refit(main_plan, mresp, D.get("decision") or {}, D["chosen"], b["value_IP1_nM"])
@@ -562,7 +660,12 @@ def qc_section(inp: dict, execution: dict) -> dict:
                _limit("buffer-only / Std0", mm.get("std_neg_frac"), hi="std_neg_max_frac"),
                _limit("standard IC50 fold vs main", mm.get("std_ic50_fold"), hi="std_ic50_fold_max"),
                _limit("window vs main", mm.get("window_ratio"), lo="window_ratio_min", hi="window_ratio_max")]
-    y = (b or {}).get("value_IP1_nM")
+    y, rng = (b or {}).get("value_IP1_nM"), (b or {}).get("range")
+    checks.append(_check("bridge in range", bool(rng) and not rng["main"]["out"] and not rng["followup"]["out"], (
+        "; ".join(f"{k} plate IC5-IC95 {x['ic5_nM']:.1f}-{x['ic95_nM']:.1f} nM: " + (
+            "outside or clipped: " + ", ".join(x["out"]) if x["out"] else "its bridge groups inside")
+            for k, x in (("main", rng["main"]), ("follow-up", rng["followup"]))) if rng else
+        f"not checked ({why or 'no standard curve'})")))
     checks.append(_check("bridged value", y is not None,
                          f"{_g(y, '.1f')} IP1 nM" if y is not None else f"none ({why})"))
     sec["findings"] = [f"intake     {fi['file']} ({ev['follow-up intake']}, {_s(fi['sha256'])}): "
@@ -570,18 +673,24 @@ def qc_section(inp: dict, execution: dict) -> dict:
     if m:
         sec["findings"].append(f"standards  curve {'ok' if m['std_curve_ok'] else 'FAILED'}, IC50 "
                                f"{_g(m['std_ic50_nM'], '.1f')} nM vs main {_g(m['main_std_ic50_nM'], '.1f')} nM")
+    off = b is not None and b["fraction_of_window"] is not None and b["fraction_of_window"] < PLATEAU
     if b:
+        ci = b["interval"]
         sec["findings"].append(
-            f"bridge     {_g(y, '.1f')} IP1 nM on the main plate's scale (anchors {', '.join(b['anchors']) or 'none'}: "
+            f"bridge     {_g(y, '.1f')} IP1 nM on the main plate's scale" + (
+                f" (+-{ci['half_width_IP1_nM']:.1f}, about 95 percent from the wells' spread"
+                + (", 1 anchor: its spread taken from the follow-up reference bridge" if ci["anchors"] == 1 else "")
+                + ")" if ci else "") + f" (anchors {', '.join(b['anchors']) or 'none'}: "
             f"main vehicle {_g(b['main_vehicle'], '.1f')}, reference {_g(b['main_reference'], '.1f')}; follow-up "
             f"vehicle {_g(b['fu_vehicle'], '.1f')}, reference {_g(b['fu_reference'], '.1f')}, condition "
-            f"{_g(b['fu_condition'], '.1f')}; window {_g(b['window_ratio'], '.2f')})" + (f"; {why}" if why else ""))
+            f"{_g(b['fu_condition'], '.1f')}; window {_g(b['window_ratio'], '.2f')})" + (f"; {why}" if why else "")
+            + (f"; {_POTENCY}" if off else ""))
     if r and r["after"]:
         before, after = r["before"] or {}, r["after"]
         sec["findings"].append(f"refit      EC50 {_g(before.get('ec50_uM'), '.4g')} -> "
                                f"{_g(after.get('ec50_uM'), '.4g')} uM, top {_g(before.get('top'), '.1f')} -> "
                                f"{_g(after.get('top'), '.1f')} IP1 nM, with the bridged value "
-                               f"({_condition(D.get('chosen') or {})})")
+                               f"({_condition(D.get('chosen') or {})})" + (f"; {_POTENCY}" if off else ""))
     sec.update(metrics=m, bridge=b, refit=r, verdict="FIXTURE (no verdict)" if _evidence(inp) == "fixture" else
                "PASS" if all(c["ok"] for c in checks) else "FAIL")
     return sec

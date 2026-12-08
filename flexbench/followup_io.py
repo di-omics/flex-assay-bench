@@ -18,10 +18,13 @@ Interface (spec 4.1; nothing else here is public):
   fixture_markers(obj) -> ["path=value", ...]; evidence_of(*objs) -> "fixture" | "measured"; labeled(line, ev)
     -> one line (its own line breaks become " / ")
   step_lock(sdir) -> bench.RunLock on sdir/run.lock (callers map bench.RunLocked to Refusal locked)
+  new_campaign(root, campaign) -> the line that starts a new campaign folder from this one's main records
   journal_append(sdir, event, **fields) -> row (seq = line number; ValueError for an unknown event);
     journal_read(sdir) -> (rows, n_unreadable): a line is a row only as journal_append writes it (a JSON object,
     schema SCHEMAS["journal"], seq an int equal to its line number, counting every line, at a non-empty str, a
-    known event); journal_state(rows) -> {frozen, upload, open, runs, known_runs, spent, pulled}
+    known event); journal_state(rows) -> {frozen, upload, open, runs, known_runs, spent, spent_by, pulled, run}:
+    run is the reconciled row pull and the report read (the started real run that spent the decision, else the
+    newest started run, else the newest run)
 """
 from __future__ import annotations
 
@@ -30,6 +33,8 @@ import hashlib
 import json
 import os
 import pathlib
+import re
+import shlex
 import sys
 
 try:
@@ -225,10 +230,34 @@ def reads_of(intake: dict) -> dict:
             if w.get("status") == "recorded" and w.get("plan_key")}
 
 
+def _lock_notice(msg: str) -> None:
+    """bench.RunLock's takeover line, said for a follow-up step: the command that held run.lock is gone, not a run."""
+    m = re.search(r"\((pid \d+|no pid); killed\?\)", msg)
+    print(f"run.lock: took over the lock of a followup command that is no longer running ({m.group(1)}; killed?); "
+          "the robot run is not affected" if m else msg, file=sys.stderr, flush=True)
+
+
 def step_lock(sdir):
     from . import bench             # bench pulls in cases, policies and score: kept out of this module's import
 
-    return bench.RunLock(pathlib.Path(sdir) / JOURNAL)
+    return bench.RunLock(pathlib.Path(sdir) / JOURNAL, notice=_lock_notice)
+
+
+def new_campaign(root, campaign: dict) -> str:
+    """How to start a new campaign folder from this one's main records: init (with its main run log, if any), then
+    decide, prepare and check there."""
+    main, d = campaign.get("main") or {}, pathlib.Path(root)
+
+    def path(key: str) -> str | None:
+        x = main.get(key)
+        f = x.get("file") if isinstance(x, dict) else x
+        return shlex.quote(str(d / f)) if isinstance(f, str) and f else None
+
+    log = path("run_log")
+    return (f"start a new campaign folder: python -m flexbench.followup init --dir <new folder> --plan "
+            f"{path('plan') or '<main plan>'} --intake {path('intake') or '<main intake>'} --purpose "
+            f"{campaign.get('purpose')}" + (f" --main-log {log}" if log else "")
+            + ", then decide, prepare and check with --dir <new folder>")
 
 
 def _journal_row(raw: bytes, n: int) -> dict | None:
@@ -290,6 +319,9 @@ def journal_state(rows: list[dict]) -> dict:
     uploads = [r for r in by["upload_returned"] if r.get("rc") == 0 and r.get("verified") is True]
     opened = [r for r in by["start_sent"] if r.get("dispatch_id") not in closed]
     runs = [r for r in by["reconciled"] if r.get("run_id")]
+    spent_by = next((r for r in runs if r.get("started_at") and r.get("mode") == "real"), None)
+    started = [r for r in runs if r.get("started_at")]
     return {"frozen": bool(by["upload_sent"]), "upload": uploads[-1] if uploads else None,
             "open": opened[-1] if opened else None, "runs": runs, "known_runs": {r["run_id"] for r in runs},
-            "spent": any(r.get("started_at") and r.get("mode") == "real" for r in runs), "pulled": by["pulled"]}
+            "spent": spent_by is not None, "spent_by": spent_by, "pulled": by["pulled"],
+            "run": spent_by or (started[-1] if started else runs[-1] if runs else None)}

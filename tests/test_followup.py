@@ -5,6 +5,7 @@ print one fixed answer. The slow test runs the Opentrons engine through check.
 """
 from __future__ import annotations
 
+import copy
 import csv
 import hashlib
 import json
@@ -352,3 +353,68 @@ def test_check_keeps_the_engine_record_until_the_protocol_changes(tmp_path):
     assert fio.read_json(s1 / "engine_check.json") == rec
     fu.prepare(root)                    # fresh racks, a new protocol: the stale record and its analysis go
     assert not (s1 / "engine_check.json").exists() and not (s1 / "engine_analysis.json").exists()
+
+
+# ------------------------------------------------------------------ round 3
+ENGINE_OK = {"ok": True, "pipetting_commands": 2, "tips": {"ok": True, "engine": [], "expected": []},
+             "engine": {"ok": True, "engine_commands": 1, "engine_strokes": 1, "twin_strokes": 1, "n_groups": 1,
+                        "lift_mm": 1.5, "lift_diffs": []}}
+
+
+def test_decide_and_check_print_the_next_step(tmp_path, capsys, monkeypatch):
+    """Round 3 OP-8: decide and check print their next step, as init and prepare do (check: set the deck by
+    deck.txt, then upload in practice mode)."""
+    root, d = campaign(tmp_path), shlex.quote(str(tmp_path / "camp"))
+    capsys.readouterr()
+    fu.decide(root)
+    assert f"[FIXTURE] next      python -m flexbench.followup prepare --dir {d}\n" in capsys.readouterr().out
+    fu.prepare(root)
+    monkeypatch.setattr(fu.fp, "engine_record", lambda *a, **k: copy.deepcopy(ENGINE_OK))
+    capsys.readouterr()
+    fu.check(root)
+    assert (f"[FIXTURE] next       set the deck by {root / 'step-01' / 'deck.txt'}, then python -m "
+            f"flexbench.followup_run upload --dir {d} --host <robot IP> --mode practice\n") in capsys.readouterr().out
+
+
+def test_check_refuses_a_step_frozen_by_its_first_upload(tmp_path, monkeypatch):
+    """Round 3 REC-1: once a step has an upload, check keeps the engine record of the bytes that went to the robot: a
+    protocol or plan.json changed since is refused (frozen) before the engine runs, and the refusal names init."""
+    root = campaign(tmp_path)
+    fu.decide(root)
+    res, s1 = fu.prepare(root), root / "step-01"
+    proto, plan = s1 / res["protocol_file"], s1 / "plan.json"
+    fio.journal_append(s1, "upload_sent", mode="practice", protocol_file=proto.name, evidence="fixture", robot={},
+                       protocol_sha256=fio.sha256_file(proto), plan_sha256=fio.sha256_file(plan))
+    monkeypatch.setattr(fu.fp, "engine_record", lambda *a, **k: pytest.fail("check ran the engine on a frozen step"))
+    for path, add in ((plan, b"\n"), (proto, b"# edited after the upload\n")):
+        path.write_bytes(path.read_bytes() + add)
+        with pytest.raises(fio.Refusal) as e:
+            fu.check(root)
+        assert e.value.code == "frozen" and f"{path.name} (sha256 " in e.value.msg, e.value.msg
+        assert ("changed after this step's first upload: a step is frozen at its first upload, so check keeps the "
+                "engine record of those bytes. Put them back, or start a new campaign folder: python -m "
+                "flexbench.followup init --dir <new folder> --plan ") in e.value.msg
+
+
+def test_restart_messages_name_init(tmp_path, capsys):
+    """Round 3 OP-4: every 'start a new campaign folder' message names the step that works there: init with this
+    campaign's main plan and intake (and main run log), then decide, prepare and check."""
+    root = campaign(tmp_path, log=True)
+    camp = fio.read_json(root / "campaign.json")
+    new = (f"start a new campaign folder: python -m flexbench.followup init --dir <new folder> --plan "
+           f"{shlex.quote(str(root / 'step-00/plan.json'))} --intake "
+           f"{shlex.quote(str(root / 'step-00/FIXTURE_intake.json'))} --purpose demo --main-log "
+           f"{shlex.quote(str(root / camp['main']['run_log']['file']))}, then decide, prepare and check with --dir "
+           "<new folder>")
+    assert fio.new_campaign(root, camp) == new
+    fu.decide(root)
+    with pytest.raises(fio.Refusal) as e:
+        fu.decide(root)
+    assert e.value.code == "exists" and f"one decision per campaign folder; for another decision, {new}. " in (
+        e.value.msg)
+    path = root / "step-01" / "decision.json"
+    rec = fio.read_json(path)
+    fio.write_replace(path, {**rec, "chosen": {**rec["chosen"], "final_uM": 1.0}})
+    capsys.readouterr()
+    assert fu.main(["prepare", "--dir", str(root)]) == 2
+    assert f"). {new[0].upper()}{new[1:]}. Nothing was sent to the robot.\n" in capsys.readouterr().out
