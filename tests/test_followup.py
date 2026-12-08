@@ -335,7 +335,7 @@ def test_cli_exit_codes(tmp_path, capsys):
     assert fu.main(["prepare", "--dir", str(root), "--tips", "run-log"]) == 2     # no main run log in this campaign
     assert fu.main(["prepare", "--dir", str(root)]) == 2 and fu.main(["check", "--dir", str(root)]) == 2
     out = capsys.readouterr().out
-    assert all(f"REFUSED [{code}]" in out for code in ("tips_no_log", "decision_unbuildable", "missing"))
+    assert "REFUSED [tips_no_log]" in out and out.count("REFUSED [decision_unbuildable]") == 2     # round 4 OP4-4
 
 
 @pytest.mark.slow
@@ -418,3 +418,50 @@ def test_restart_messages_name_init(tmp_path, capsys):
     capsys.readouterr()
     assert fu.main(["prepare", "--dir", str(root)]) == 2
     assert f"). {new[0].upper()}{new[1:]}. Nothing was sent to the robot.\n" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------ round 4
+def test_unbuildable_decision_names_the_way_on(tmp_path, capsys):
+    """Round 4 OP4-4: a decision that builds no follow-up: prepare, check, followup_run status and the report each say
+    so once, with the way on (a new campaign with the same policy decides the same; --policy naive there for another
+    decision), never "resolved.json is missing (prepare)"."""
+    from flexbench import followup_report as frep
+    from flexbench import followup_run as fr
+    root = campaign(tmp_path)
+    assert fu.main(["decide", "--dir", str(root), "--policy-cmd",
+                    stub(answer(type="new_concentration", final_uM=0.001))]) == 1
+    capsys.readouterr()
+    way = ("a new campaign with the same policy decides the same, so for another decision start a new campaign "
+           "folder: python -m flexbench.followup init --dir <new folder>")
+    for argv, main in ((["prepare"], fu.main), (["check"], fu.main), (["status"], fr.main)):
+        assert main([*argv, "--dir", str(root)]) == 2
+        out = capsys.readouterr().out
+        assert ("REFUSED [decision_unbuildable]: This campaign's decision builds no follow-up "
+                "(hand_recipe_out_of_range: ") in out and way in out, (argv, out)
+        assert "with decide --policy naive there. Nothing was sent" in out
+        assert out.count("Nothing was sent to the robot.") == 1 and "resolved.json is missing" not in out
+    sw = frep.build_report(root)["software_replay"]
+    detail = next(c["detail"] for c in sw["checks"] if c["name"] == "resolved")
+    assert detail.startswith("none: this campaign's decision builds no follow-up") and way in detail, detail
+
+
+def test_prepare_loads_the_troughs_for_the_main_runs_lift(tmp_path):
+    """Round 4 SCI-R4-4, OP4-8: with the main run's log (init --main-log), prepare reads its Raise heights: the trough
+    loads keep 0.5 mm of liquid over the tips at that lift, resolved.json records it, and the deck sheet prints the main
+    run's App values instead of asking for them."""
+    plan, log = plan_file(tmp_path), tmp_path / "run.json"
+    fx = fu.make_fixture(plan, tmp_path / "fx", 7, fault_well="A10")
+    doc = pulled_log(fio.read_json(plan), fio.read_json(fx["intake"])["run_ids"]["assay"])
+    doc["data"]["runTimeParameters"] = [{"variableName": "mount", "value": "left"},
+                                        {"variableName": "dry_run", "value": False},
+                                        {"variableName": "lift_mm", "value": 1.0}]
+    log.write_text(json.dumps(doc))
+    fu.init(tmp_path / "camp", plan, fx["intake"], "demo", main_log=log)
+    fu.decide(tmp_path / "camp")
+    res = fu.prepare(tmp_path / "camp")
+    s1 = tmp_path / "camp" / "step-01"
+    loads = {w: r["load_uL"] for w, r in fio.read_json(s1 / "plan.json")["reservoir"].items()}
+    assert res["trough_lift_mm"] == 1.0 and loads["A3"] == 1800 and dict(res["reservoir"])["A3"][1] == 1800
+    sheet = (s1 / "deck.txt").read_text()
+    assert ("The main run's values: Pipette mount left, Skip pauses off, Raise heights 1 mm (from the main run "
+            "log).\n") in sheet and "capped so the trough keeps its 939 uL" in sheet, sheet

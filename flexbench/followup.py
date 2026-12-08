@@ -37,8 +37,8 @@ from . import followup_plan as fp
 from . import labware as L
 from .decision_prompt import SCHEMA_TEXT, SYSTEM_PROMPT, PolicyError, assert_no_hidden, validate_decision
 from .followup_io import (FIXTURE_NOTE, PURPOSES, SCHEMAS, Refusal, evidence_of, journal_read, journal_state, labeled,
-                          load_campaign, new_campaign, now, read_json, reads_of, refused, sha256_file, step_dir,
-                          step_lock, write_once, write_replace)
+                          load_campaign, main_values, new_campaign, now, read_json, reads_of, refused, run_params,
+                          sha256_file, step_dir, step_lock, unbuildable, write_once, write_replace)
 from .sim import Sim, nominal_run
 
 # copied verbatim from cases.make_case (tests/test_followup.py compares them)
@@ -323,13 +323,12 @@ def decide(root, policy="baseline", policy_cmd=None, timeout=600.0) -> dict:
 
 # ----------------------------------------------------------------------------- follow-up files
 
-def _main_log(root: pathlib.Path, camp: dict, intake: dict) -> dict:
-    """The main run's pulled log for --tips run-log: step-00/runs/<intake run id>.json."""
+def _main_log(root: pathlib.Path, camp: dict, intake: dict, need: str = "--tips run-log needs") -> dict:
+    """The main run's pulled log for --tips run-log, or for its App values: step-00/runs/<intake run id>.json."""
     run_id = (intake.get("run_ids") or {}).get("assay") or ""
     path, rec = step_dir(root, 0) / "runs" / _run_file(run_id), camp["main"].get("run_log") or {}
     if not run_id or not path.is_file():
-        raise Refusal("tips_no_log", f"--tips run-log needs the main run's pulled log {path} (init --main-log puts it "
-                                     f"there). {_NS}")
+        raise Refusal("tips_no_log", f"{need} the main run's pulled log {path} (init --main-log puts it there). {_NS}")
     if rec and sha256_file(path) != rec.get("sha256"):
         raise Refusal("bad_campaign", f"{path} differs from the sha256 campaign.json recorded at init. {_NS}")
     doc = read_json(path)
@@ -400,15 +399,23 @@ def prepare(root, tips="fresh", starts=None, master_uL=None) -> dict:
             raise Refusal("frozen", f"{sdir / 'dispatch.jsonl'} holds {what}: the follow-up files stay as they went to "
                                     f"the robot. {_NS}")
         doc = _main_log(root, camp, intake) if mode == "run_log" else None
+        nope = unbuildable(root, camp)          # OP4-4: why, and the way on (resolve would refuse it too)
+        if nope:
+            raise Refusal("decision_unbuildable", f"{nope[0].upper()}{nope[1:]}. {_NS}")
+        # round 4 SCI-R4-4, OP4-8: the main run's App values, from the log init recorded; its lift sets the troughs
+        log = _main_log(root, camp, intake, "campaign.json records") if camp["main"].get("run_log") else {}
+        params = run_params(log)
         resolved, plan = fp.resolve(main, rec, mode, main_plan_sha256=inputs["plan"]["sha256"],
-                                    decision_sha256=dec_sha, starts=starts, main_doc=doc, master_uL=master_uL)
+                                    decision_sha256=dec_sha, starts=starts, main_doc=doc, master_uL=master_uL,
+                                    lift_mm=float(params.get("lift_mm") or 0.0))
         try:
             old = read_json(sdir / "resolved.json").get("protocol_file")
         except Refusal:
             old = None
         proto = sdir / resolved["protocol_file"]
         proto_sha = write_replace(proto, fp.render_followup(plan, resolved))
-        write_replace(sdir / "deck.txt", fp.deck_sheet(resolved, plan, root, operator_ok=proto_sha[:12]))
+        write_replace(sdir / "deck.txt", fp.deck_sheet(resolved, plan, root, operator_ok=proto_sha[:12],
+                                                       main_values=main_values(params)))
         plan_sha = write_replace(sdir / "plan.json", plan)
         write_replace(sdir / "resolved.json", resolved)       # last: it names the files above
         if isinstance(old, str) and old != proto.name and re.fullmatch(r"followup_[\w.-]+\.py", old):
@@ -438,6 +445,9 @@ def check(root) -> dict:
     camp = load_campaign(root)
     sdir = step_dir(root, 1)
     with _locked(sdir):
+        nope = None if (sdir / "resolved.json").exists() else unbuildable(root, camp)
+        if nope:
+            raise Refusal("decision_unbuildable", f"{nope[0].upper()}{nope[1:]}. {_NS}")
         res, tag = read_json(sdir / "resolved.json"), (read_json(sdir / "plan.json").get("followup") or {}).get("tag")
         proto = sdir / str(res.get("protocol_file"))
         if tag != res.get("tag") or not proto.is_file():

@@ -40,7 +40,7 @@ ANALYSIS = {
         ("comment", {"message": "g001 cells: fresh cells into columns 2-4"}), ("pickUpTip", {}),
         ("aspirate", {"volume": 35.0}), ("dispense", {"volume": 35.0}), ("dropTipInPlace", {}))],
     "errors": []}
-REAL = ["--expect-mount", "left"]
+REAL = ["--expect-mount", "left", "--expect-lift-mm", "0"]      # real mode with no main run log (round 4 OP4-6)
 
 
 def make_step(tmp: pathlib.Path, purpose="demo", evidence="fixture", tips="fresh", anchors=("A11", "E11")):
@@ -112,8 +112,12 @@ def dargs(root, lpc, mode="practice", go=True, ok=None, note="deck matches the s
 
 
 def ready(capsys, tmp, fake, mode="practice", **kw) -> tuple[pathlib.Path, str, str]:
-    """A verified upload and an LPC run (the App's Labware Position Check): (root, protocol id, LPC run id)."""
+    """A verified upload and an LPC run (the App's Labware Position Check): (root, protocol id, LPC run id). A
+    measured step's robot has a run history at the upload, as a real robot does (round 4 RS4-1: a real dispatch needs
+    a look at the run list that shares a run with the next)."""
     root = make_step(tmp, **kw)
+    if kw.get("evidence") == "measured" and not fake.runs:
+        other_runs(fake, tmp, 1)
     rc, out = cli(capsys, "upload", root, fake, "--mode", mode, "--wait", 5)
     assert rc == 0, out
     pid = state(root)["upload"]["protocol_id"]
@@ -482,12 +486,12 @@ def test_confirm_none_refused_when_start_made_a_run(tmp_path, fake, capsys, monk
         kill_after_play(m)
         cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=REAL))
     capsys.readouterr()
-    rid = next(r for r in fake.runs if r != lpc)
+    rid = list(fake.runs)[-1]               # the run robot start made (the robot also lists an older other run)
     assert [r["event"] for r in rows(root)][-1] == "start_sent" and fake.runs[rid]["startedAt"]
     fake.finish(rid)
     other_runs(fake, tmp_path) if history == "skew" else clear_history(fake)
     n, posts = len(fake.requests), creates(fake)
-    assert rid not in fake.runs and posts == (26 if history == "skew" else 1) and plays(fake) == ["play"]
+    assert rid not in fake.runs and posts == (27 if history == "skew" else 2) and plays(fake) == ["play"]  # +1: ready
     rc, out = cli(capsys, "reconcile", root, fake, "--confirm-none")
     assert rc == 2 and f"REFUSED [run_created]: robot start reported run {rid}, so --confirm-none cannot" in out, out
     assert "If the robot lists that run, confirm it with --confirm-run" in out and "new campaign folder" in out
@@ -805,7 +809,8 @@ def test_run_again_is_recorded_by_adopt_run(tmp_path, fake, capsys):
     lpc, n = fake.lpc_run(pid), len(fake.requests)
     rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc))
     hint = (f"python -m flexbench.followup_run reconcile --dir {shlex.quote(str(root))} --host <robot IP> --adopt-run "
-            "<first 8+ characters of the run id> --as <practice or real> --note \"<what ran, in your own words>\"")
+            "<first 8+ characters of the run id> --as <real if cells and kit reagents were on the deck, practice if "
+            "water stood in> --note \"<what ran, in your own words>\"")             # round 4 RS4-5: what --as means
     assert rc == 2 and f"REFUSED [protocol_already_ran]: run {again} of this protocol has started" in out, out
     assert f"Record it first: {hint}. Only GET requests" in out and gets_only(fake, n)
     rc, out = cli(capsys, "reconcile", root, fake)
@@ -861,8 +866,10 @@ def test_real_dispatch_refuses_a_rolled_over_run_list(tmp_path, fake, capsys):
     other_runs(fake, tmp_path, 25)          # the robot keeps 20: that run and the 3 from the upload drop off
     lpc, n = fake.lpc_run(pid), len(fake.requests)
     rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=REAL))
-    assert rc == 2 and "REFUSED [history_rolled_over]: none of the 3 runs the robot listed at this step's last look " \
-                       "is listed now" in out and "--adopt-run" in out and "add --nothing-ran to this dispatch" in out
+    assert rc == 2 and "REFUSED [history_rolled_over]: none of the 3 runs the robot listed at this step's look at " \
+                       in out and " is listed now, so a run of this protocol may have started" in out, out
+    assert "--adopt-run" in out and "if you know from the bench or your records" in out.lower() and \
+           "add --nothing-ran to this dispatch" in out
     assert gets_only(fake, n) and plays(fake) == []
     rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=[*REAL, "--nothing-ran"]))
     assert rc == 0 and plays(fake) == ["play"], out
@@ -1018,9 +1025,10 @@ def test_pull_and_confirm_from_a_saved_log(tmp_path, fake, capsys):
     fake.finish(rid)
     saved = robot.pull_run(robot.Client(fake.host), rid, tmp_path / "saved")[0]     # as robot watch --out saves it
     clear_history(fake)
-    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12])
-    assert rc == 2 and "REFUSED [prefix_unknown]" in out and "add --from-file <its saved log>" in out, out
     n = len(fake.requests)
+    for path, code in ((tmp_path / "nothing.json", "missing"), (tmp_path / "saved", "missing")):  # RS4-9: a folder
+        rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12], "--from-file", path)
+        assert rc == 2 and f"REFUSED [{code}]" in out and "Nothing was sent" in out and len(fake.requests) == n, out
     rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12], "--from-file", saved)
     assert rc == 0 and f"RECONCILED: the follow-up's Flex run is {rid} (succeeded, practice)" in out, out
     assert f"pull --dir {shlex.quote(str(root))} --from-file {shlex.quote(str(saved))}" in out and gets_only(fake, n)
@@ -1058,8 +1066,9 @@ def sheet_campaign(tmp) -> tuple[pathlib.Path, str]:
 def test_sheet_normal_path_on_the_fake(tmp_path, fake, capsys):
     """Round 3 OP-5: the sheet's normal path, its commands taken from deck.txt in order with the placeholders filled in,
     runs on the fake robot: upload, robot runs (lists the LPC run), dispatch, reconcile (lists the run: exit 1),
-    --confirm-run, and once the run has ended, pull."""
+    --confirm-run, and once the run has ended, pull, then the FIXTURE reads (round 4 OP4-5: as pull's next line)."""
     from flexbench import __main__ as flexcli
+    from flexbench import followup as fu
     root, text = sheet_campaign(tmp_path)
     steps = text[text.index("Run steps"):text.index("If anything is interrupted")] + text[text.index("After the run"):]
     cmds = re.findall(r"python -m .+?(?= \(| lists | shows |$)", steps, re.M)
@@ -1068,14 +1077,15 @@ def test_sheet_normal_path_on_the_fake(tmp_path, fake, capsys):
     done = []
     for cmd in cmds:
         if " flexbench.reader_packet " in cmd or " flexbench.followup_report " in cmd:
-            continue                                # the reads of a FIXTURE campaign come from followup fixture
+            continue
         if " pull " in cmd:
             fake.finish(rid)
         cmd = cmd.replace("<robot IP>", fake.host).replace("<what you checked, in your own words>", "deck matches it")
         cmd = cmd.replace("<LPC run id>", str(lpc)).replace("<first 8+ characters of the run id>", str(rid)[:12])
-        argv = shlex.split(cmd)
-        assert "<" not in cmd, cmd
-        rc = {"flexbench.followup_run": fr.main, "flexbench": flexcli.main}[argv[2]](argv[3:])
+        argv = shlex.split(cmd.replace("<n>", "7"))
+        assert "<" not in cmd.replace("<n>", "7"), cmd
+        rc = {"flexbench.followup_run": fr.main, "flexbench": flexcli.main, "flexbench.followup": fu.main}[argv[2]](
+            argv[3:])
         out = capsys.readouterr().out
         done.append((argv[4] if argv[3] == "robot" else argv[3], rc))
         if argv[3] == "upload":                     # the App: Labware Position Check on a run of the protocol
@@ -1084,8 +1094,10 @@ def test_sheet_normal_path_on_the_fake(tmp_path, fake, capsys):
             assert lpc in out and "<- current" in out, out
         elif argv[3] == "dispatch":
             rid = started(root)
-    assert done == [("upload", 0), ("runs", 0), ("dispatch", 0), ("reconcile", 1), ("reconcile", 0), ("pull", 0)]
+    assert done == [("upload", 0), ("runs", 0), ("dispatch", 0), ("reconcile", 1), ("reconcile", 0), ("pull", 0),
+                    ("fixture", 0)]
     assert state(root)["pulled"][-1]["run_id"] == rid and plays(fake) == ["play"]
+    assert (root / "step-01" / "FIXTURE_intake.json").is_file()
 
 
 def test_sheet_robot_commands_on_the_fake(tmp_path, fake, capsys):
@@ -1131,7 +1143,9 @@ def test_robot_is_bound_by_serial(tmp_path, fake, capsys, monkeypatch):
             ({"name": "flex-renamed"}, 0, f"WARNING: {then}; the robot with that serial is now named 'flex-renamed'. "
                                           "Going on."),
             ({"name": "flex-renamed", "robot_serial": None}, 2,
-             "is another robot (no serial to compare: if it is the same robot renamed, rename it back). Only GET"),
+             "is another robot (no serial to compare: if it is the same robot renamed, rename it back): use the first "
+             f"robot (serial {fake.serial}) at its address, or start a new campaign folder: python -m flexbench."
+             "followup init"),                                                   # round 4 OP4-4: a way forward
             ({"robot_serial": "FAKE-0002"}, 2, f"REFUSED [robot_changed]: {then}; ")):
         monkeypatch.setattr(fr, "identity", lambda c, ch=change: {**real(c), **ch})
         rc, out = cli(capsys, "upload", root, fake, "--mode", "practice", "--wait", 5)
@@ -1162,3 +1176,295 @@ def test_next_step_after_each_pull(tmp_path, fake, capsys):
              f"--assay-plate-id <NEW id> --standards-plate-id <NEW id> --run-id {rid} --input <export.csv> --out "
              f"{d}/step-01/intake.json\n")
     assert reads in out and reads in cli(capsys, "status", root)[1]
+
+
+# ------------------------------------------------------------------ round 4
+def outside_real_run(capsys, tmp, fake, before=3) -> tuple[pathlib.Path, str, str]:
+    """A real upload (the robot lists `before` other runs), then Start in the App on its LPC run, which plays and
+    ends: a run of the protocol started outside dispatch. (root, protocol id, that run)."""
+    root = make_step(tmp, evidence="measured")
+    other_runs(fake, tmp, before)
+    assert cli(capsys, "upload", root, fake, "--mode", "real", "--wait", 5)[0] == 0
+    pid = state(root)["upload"]["protocol_id"]
+    x = fake.lpc_run(pid)
+    fake.touchscreen(x, "start")
+    fake.finish(x)
+    return root, pid, x
+
+
+@pytest.mark.parametrize("case", ["N", "C", "D", "V"])
+def test_real_dispatch_checks_every_look_since_the_first_upload(tmp_path, fake, capsys, case):
+    """Round 4 RS4-1, OP4-3: a run started outside dispatch drops off the robot's 20-run list. N: the sheet's upload
+    again journals a fresh list; C: the upload saw an empty list; D: a practice dispatch's looks come between. Each
+    breaks the chain of looks since the first upload: history_rolled_over. V: a later look journaled the run started
+    and it dropped off while the lists still chain: protocol_already_ran, and adopted by its journaled id --as real it
+    spends the decision."""
+    root, pid, x = outside_real_run(capsys, tmp_path, fake, 0 if case == "C" else 3)
+    other_runs(fake, tmp_path, 16 if case == "V" else 25)
+    if case in ("N", "V"):                  # sheet step 1 again: the same bytes
+        assert cli(capsys, "upload", root, fake, "--mode", "real", "--wait", 5)[0] == 0
+    if case == "D":
+        assert cli(capsys, "dispatch", root, fake, *dargs(root, fake.lpc_run(pid)))[0] == 0
+        rid = started(root)
+        assert cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12])[0] == 0
+        fake.finish(rid)
+        assert cli(capsys, "pull", root, fake)[0] == 0
+    if case == "V":
+        other_runs(fake, tmp_path, 4)
+    lpc, n, played = fake.lpc_run(pid), len(fake.requests), plays(fake)
+    assert x not in fake.runs
+    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=REAL))
+    code = "protocol_already_ran" if case == "V" else "history_rolled_over"
+    assert rc == 2 and f"REFUSED [{code}]" in out and gets_only(fake, n) and plays(fake) == played, out
+    assert "--adopt-run" in out and ("--nothing-ran" in out) == (case != "V")
+    if case == "C":
+        assert "REFUSED [history_rolled_over]: the robot listed no run at this step's look at " in out
+    if case != "V":
+        return
+    assert f"run {x} of this protocol has started on the robot and is not reconciled" in out
+    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", x[:12], "--as", "real", "--note",
+                  "Start pressed in the App")
+    assert rc == 0 and f"ADOPTED: run {x} " in out and "The robot no longer lists it" in out, out
+    assert state(root)["spent"] and rows(root)[-1]["unlisted"] is True
+    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=REAL))
+    assert rc == 2 and "REFUSED [decision_spent]" in out
+
+
+def test_reconcile_warns_where_a_real_dispatch_would_refuse(tmp_path, fake, capsys):
+    """Round 4 RS4-7, OP4-3: plain reconcile with nothing open gives no all-clear when a real dispatch would refuse
+    history_rolled_over; --nothing-ran is worded as something checkable and shows in status once used."""
+    root, pid, x = outside_real_run(capsys, tmp_path, fake)
+    other_runs(fake, tmp_path, 25)
+    rc, out = cli(capsys, "reconcile", root, fake)
+    assert rc == 1 and "nothing open, but none of the 3 runs the robot listed at this step's look at " in out, out
+    assert "only if you know from the bench or your records that no run of this protocol started since " in out
+    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, fake.lpc_run(pid), "real", extra=[*REAL,
+                                                                                                  "--nothing-ran"]))
+    assert rc == 0 and plays(fake) == ["play"], out
+    assert "--nothing-ran: the operator stated that no run of this protocol had started unseen" in cli(
+        capsys, "status", root)[1]
+
+
+def test_idle_run_robot_start_did_not_make_is_cancelled(tmp_path, fake, capsys, monkeypatch):
+    """Round 4 RS4-2: robot start made no run, and the operator set one up in the App with Skip pauses on. Reconcile
+    offers Start only for a run robot start made with the parameters dispatch checked, so this one is to be
+    Cancelled; started anyway and confirmed, it gets WARNINGs and made_by_robot_start false."""
+    root, pid, lpc = ready(capsys, tmp_path, fake)
+    open_without_a_run(capsys, root, fake, lpc, monkeypatch)
+    x = fake.lpc_run(pid, {"dry_run": True})
+    rc, out = cli(capsys, "reconcile", root, fake)
+    assert rc == 1 and (f"An idle run (made, never started), {x}: Cancel it at the touchscreen "
+                        f"({fr._stop(fake.host, x)} also cancels it): robot start did not make it, so Start would play "
+                        "a run no dispatch checked; then reconcile again.") in out and "Start or Cancel" not in out, out
+    assert "1 candidate. See the idle run below first, then reconcile again" in out      # round 4 OP4-7
+    fake.touchscreen(x, "start")
+    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", x[:12])
+    assert rc == 0 and f"WARNING: robot start did not report run {x}" in out, out
+    assert f"WARNING: run {x} has dry_run true (dispatch checked false)" in out
+    seen = rows(root)[-1]["seen"]
+    assert seen["made_by_robot_start"] is False and seen["parameters_differ"]
+
+
+def test_confirm_run_names_robot_starts_run_once_unlisted(tmp_path, fake, capsys):
+    """Round 4 RS4-3, RS4-4: robot start reported run P PLAYING; P ended and dropped off the list. A Run again X that
+    is still listed is not this dispatch's run; --confirm-none cannot close it (the decision ran there); P confirms
+    from robot start's report."""
+    root, pid, lpc = ready(capsys, tmp_path, fake)
+    assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
+    p = started(root)
+    fake.finish(p)
+    x = fake.lpc_run(pid)
+    fake.touchscreen(x, "start")
+    fake.finish(x)
+    other_runs(fake, tmp_path, 19)          # P drops off the list; X stays
+    assert p not in fake.runs and x in fake.runs
+    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", x[:12])
+    assert rc == 2 and (f"REFUSED [not_this_dispatch]: robot start printed run {p}, which started; run {x} is not the "
+                        f"run this dispatch made: confirm {p} (the robot no longer lists it: --confirm-run with its id "
+                        "closes this dispatch from robot start's report)") in out, out
+    other_runs(fake, tmp_path, 1)           # X drops off too: no candidate is left
+    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-none")
+    assert rc == 2 and f"robot start reported run {p} PLAYING, so the decision ran there and --confirm-none" in out, out
+    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", p[:12])
+    assert rc == 0 and (f"RECONCILED: the follow-up's Flex run is {p} (robot start reported it PLAYING; the robot no "
+                        "longer lists it, practice)") in out, out
+    assert rows(root)[-1]["run_id"] == p and rows(root)[-1]["seen"]["from_journal"] is True
+
+
+def test_spent_and_repeated_decisions_say_what_a_new_campaign_does(tmp_path, fake, capsys):
+    """Round 4 RS4-4, RS4-6: a new campaign from the same main records makes the same decision, so the spent refusal
+    says it repeats this follow-up; a second started real run of a spent decision is recorded as such, and status
+    counts the plays."""
+    root, pid, lpc = ready(capsys, tmp_path, fake, "real", evidence="measured")
+    assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=REAL))[0] == 0
+    p = started(root)
+    assert cli(capsys, "reconcile", root, fake, "--confirm-run", p[:12])[0] == 0
+    fake.finish(p)
+    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, fake.lpc_run(pid), "real", extra=REAL))
+    assert rc == 2 and f"REFUSED [decision_spent]: a started real run spent this decision ({p}); a new campaign " \
+                       "from these main records makes this same decision again, so it repeats this follow-up: only " \
+                       "to redo it (for example, the real run failed), start a new campaign folder" in out, out
+    x = fake.lpc_run(pid)                   # Run again on the real deck
+    fake.touchscreen(x, "start")
+    fake.finish(x)
+    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", x[:12], "--as", "real", "--note",
+                  "Run again at the touchscreen")
+    assert rc == 0 and f"; it records a second real run of this decision, which run {p} spent already." in out, out
+    assert f"decision   SPENT by the started real run {p}; played 2 times ({p}, {x})" in cli(capsys, "status", root)[1]
+
+
+def test_adopted_practice_after_the_real_upload_warns(tmp_path, fake, capsys):
+    """Round 4 RS4-5: a run made after the step's real upload adopted --as practice leaves the decision unspent: a
+    WARNING, and pull's next line says how to adopt it again as real, which then spends the decision."""
+    root, pid, lpc = ready(capsys, tmp_path, fake, "real", evidence="measured")
+    fake.touchscreen(lpc, "start")
+    fake.finish(lpc)
+    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", lpc[:12], "--note", "Start pressed in the App")
+    assert rc == 2 and "REFUSED [no_mode]: --adopt-run needs --as real (cells and kit reagents were on the deck) or " \
+                       "--as practice (water stood in)." in out
+    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", lpc[:12], "--as", "practice", "--note",
+                  "Start pressed in the App")
+    assert rc == 0 and f"WARNING: run {lpc} was made after this step's real upload" in out and not state(root)["spent"]
+    rc, out = cli(capsys, "pull", root, fake)
+    assert rc == 0 and f"run {lpc} was adopted as practice: if cells and kit reagents were on its deck, adopt it " \
+                       "again as real" in out and "--as real" in out, out
+    rc, out = cli(capsys, "reconcile", root, fake, "--adopt-run", lpc[:12], "--as", "real", "--note", "the real deck")
+    assert rc == 0 and "this started real run spends the decision" in out and state(root)["spent"], out
+
+
+def test_failed_practice_run_is_not_followed_by_the_real_run(tmp_path, fake, capsys):
+    """Round 4 RS4-8: after a practice run that failed, pull does not offer the real run: fix the cause and run
+    practice again."""
+    root, pid, lpc = ready(capsys, tmp_path, fake, evidence="measured")
+    assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
+    rid = started(root)
+    assert cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12])[0] == 0
+    fake.finish(rid, "failed")
+    rc, out = cli(capsys, "pull", root, fake)
+    assert "the practice run ended failed: see python -m flexbench.followup_report --dir " in out, out
+    assert "renew the deck" not in out and "--mode real" not in out
+
+
+def test_saved_log_is_read_before_any_request(tmp_path, fake, capsys):
+    """Round 4 RS4-9: --from-file is read before any request, in reconcile and in pull; a folder or a missing file is
+    REFUSED [missing] with nothing sent, never a traceback."""
+    root, pid, lpc = ready(capsys, tmp_path, fake)
+    assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
+    rid = started(root)
+    (tmp_path / "saved").mkdir()
+    for bad in (tmp_path / "saved", tmp_path / "nothing.json"):
+        n = len(fake.requests)
+        rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12], "--from-file", bad)
+        assert rc == 2 and "REFUSED [missing]" in out and "Nothing was sent" in out and len(fake.requests) == n, out
+    assert cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12])[0] == 0
+    fake.finish(rid)
+    n = len(fake.requests)
+    rc, out = cli(capsys, "pull", root, fake, "--from-file", tmp_path / "saved")
+    assert rc == 2 and "REFUSED [missing]" in out and len(fake.requests) == n, out
+
+
+def test_pull_and_upload_see_a_run_started_outside_dispatch(tmp_path, fake, capsys):
+    """Round 4 OP4-2: after the practice run, Run again and Start make a run no dispatch checked. pull and upload
+    already talk to the robot: neither says to renew the deck while it is unrecorded; both name the adopt way."""
+    root, pid, lpc = ready(capsys, tmp_path, fake, evidence="measured")
+    assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
+    rid = started(root)
+    assert cli(capsys, "reconcile", root, fake, "--confirm-run", rid[:12])[0] == 0
+    fake.finish(rid)
+    x = fake.lpc_run(pid)                   # Run again, then Start at the touchscreen
+    fake.touchscreen(x, "start")
+    rc, out = cli(capsys, "pull", root, fake)
+    assert f"run {x} of this protocol started outside followup_run dispatch and is not recorded: record it before " \
+           "anything else: python -m flexbench.followup_run reconcile" in out, out
+    assert "renew the deck" not in out
+    fake.finish(x)
+    rc, out = cli(capsys, "upload", root, fake, "--mode", "real", "--wait", 5)
+    assert rc == 0 and f"WARNING: run {x} of this protocol started outside followup_run dispatch" in out, out
+
+
+def test_upload_next_steps_name_what_dispatch_checks(tmp_path, fake, capsys):
+    """Round 4 OP4-6, OP4-8: a real upload without a main run log prints the dispatch line with both flags it needs,
+    and a real dispatch without the lift refuses lift_unknown; a practice upload says a practice dispatch checks
+    neither; a practice dispatch that copies Skip pauses on warns, and its closing line does not wait for a pause.
+    With the main run log, upload prints the main run's values."""
+    root, pid, lpc = ready(capsys, tmp_path / "real", fake, "real", evidence="measured")
+    out = capsys.readouterr().out or cli(capsys, "upload", root, fake, "--mode", "real", "--wait", 5)[1]
+    assert ("--expect-mount <left or right> --expect-lift-mm <the main run's mm, 0 if it raised none>" in out
+            and "a real dispatch checks mount, lift and Skip pauses." in out), out
+    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=["--expect-mount", "left"]))
+    assert rc == 2 and "REFUSED [lift_unknown]: a real run keeps the main run's mount and lift, and no main run log " \
+                       "(init --main-log) names them: add --expect-lift-mm <the main run's mm, 0 if it raised none>." \
+                       in out, out
+    f = "step-00/runs/run-1.json"
+    fio.write_replace(root / f, {"data": {"id": "run-1", "runTimeParameters": [
+        {"variableName": "mount", "value": "left"}, {"variableName": "lift_mm", "value": 0.0}]}})
+    edit(root / "campaign.json", lambda c: c["main"].update(
+        run_log={"file": f, "sha256": fio.sha256_file(root / f), "run_id": "run-1"}))
+    rc, out = cli(capsys, "upload", root, fake, "--mode", "real", "--wait", 5)
+    assert rc == 0 and "Pipette mount left, Skip pauses off, Raise heights 0 mm (from the main run log)" in out, out
+    root, pid, _ = ready(capsys, tmp_path / "practice", fake)
+    out = cli(capsys, "upload", root, fake, "--mode", "practice", "--wait", 5)[1]
+    assert "a practice dispatch does not check mount, lift or Skip pauses, a real one does." in out, out
+    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, fake.lpc_run(pid, {"dry_run": True})))
+    assert rc == 0 and "has Skip pauses on, and this practice run copies it: it will not pause" in out, out
+    assert "Before anything else (now): " in out
+
+
+def test_dispatch_that_played_nothing_says_now_and_never_started_closes(tmp_path, fake, capsys, monkeypatch):
+    """Round 4 OP4-7: robot start returned rc 1 with its run idle: the closing line says reconcile now; once that run
+    is cancelled, never started, --confirm-run records that nothing ran and allows a new dispatch."""
+    root, pid, lpc = ready(capsys, tmp_path, fake)
+    made = {}
+
+    def idle_start(argv, echo=None):
+        made["p"] = fake.lpc_run(pid)
+        return 1, [f"created run   {made['p']}", "START FAILED: refused by the test"], None
+
+    monkeypatch.setattr(fr, "run_robot", idle_start)
+    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc))
+    assert rc == 1 and "Before anything else (now): " in out and "first pause" not in out, out
+    rc, out = cli(capsys, "reconcile", root, fake)
+    assert rc == 1 and "1 candidate. See the idle run below first, then reconcile again" in out, out
+    fake.touchscreen(made["p"], "cancel")
+    rc, out = cli(capsys, "reconcile", root, fake, "--confirm-run", made["p"][:12])
+    assert rc == 0 and "never started: nothing ran; a new dispatch is allowed." in out and "watch" not in out, out
+
+
+def troughs_step(tmp, lift=0.0, **kw) -> pathlib.Path:
+    """make_step with a real follow-up plan.json, whose troughs are loaded for this lift."""
+    from flexbench.design import Compound, Config, build
+    root = make_step(tmp, evidence="measured", **kw)
+    main = build(Config(assay="ip1", fmt="96", pipette="p1000", compounds=[Compound("carbachol", "reference", 10.0,
+                                                                                    10.0)]))
+    plan = fp.followup_plan(main, fp.choose(main, {"call": "handling_error", "suspect_wells": ["A10"],
+                                                   "exclude_wells": ["A10"], "next": {"type": "repeat", "well": "A10"},
+                                                   "rationale": "series disagree"}), 10.0, lift)
+    plan["followup"] = {"tag": fio.read_json(root / "step-01" / "resolved.json")["tag"]}
+    fio.write_replace(root / "step-01" / "plan.json", plan)
+    checked(root)
+    return root
+
+
+def test_real_dispatch_refuses_troughs_that_run_below_the_tips(tmp_path, fake, capsys):
+    """Round 4 SCI-R4-4: Raise heights lifts the trough tips too. A real dispatch at a lift the trough loads were not
+    made for refuses troughs_short before any request, naming the uL each trough needs more and the way on; at the
+    lift they were made for it plays. A practice dispatch at such a lift warns."""
+    root = troughs_step(tmp_path / "zero")
+    other_runs(fake, tmp_path, 1)
+    assert cli(capsys, "upload", root, fake, "--mode", "real", "--wait", 5)[0] == 0
+    pid = state(root)["upload"]["protocol_id"]
+    lpc, n = fake.lpc_run(pid, {"lift_mm": 1.0}), len(fake.requests)
+    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc, "real", extra=["--expect-mount", "left",
+                                                                                   "--expect-lift-mm", "1.0"]))
+    assert rc == 2 and "REFUSED [troughs_short]: at Raise heights 1 mm (--expect-mount and --expect-lift-mm) the " \
+                       "trough loads of this step's sheet, made for 0 mm, leave under 0.5 mm of liquid over the tips " \
+                       "at their last draws (A1 350 uL more, A2 300 uL more, A3 350 uL more" in out, out
+    assert "with init --main-log <the main run's log" in out and len(fake.requests) == n
+    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, fake.lpc_run(pid), "real", extra=REAL))
+    assert rc == 0 and plays(fake) == ["play"], out
+    fake.finish(started(root))
+    root = troughs_step(tmp_path / "one", lift=1.0, anchors=("A11",))     # another tag: another protocol
+    assert cli(capsys, "upload", root, fake, "--mode", "practice", "--wait", 5)[0] == 0
+    pid = state(root)["upload"]["protocol_id"]
+    rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, fake.lpc_run(pid, {"lift_mm": 1.5})))
+    assert rc == 0 and "WARNING: at Raise heights 1.5 mm the troughs as the sheet loads them run below the tips" in out

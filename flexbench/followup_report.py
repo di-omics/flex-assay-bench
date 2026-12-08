@@ -33,7 +33,7 @@ from . import analyze, ingest
 from . import followup_plan as fp
 from .followup_io import (FIXTURE_NOTE, JOURNAL, SCHEMAS, Refusal, evidence_of, fixture_markers, journal_read,
                           journal_state, labeled, load_campaign, now, read_json, reads_of, refused, sha256_file,
-                          step_dir, step_lock, write_replace)
+                          step_dir, step_lock, unbuildable, write_replace)
 from .robot import TERMINAL, offset_slot
 
 QC_LIMITS = {"ratio_cv_max": 0.10, "std_pair_cv_max": 0.10, "z_prime_min": 0.5, "donor_only_max_frac": 0.10,
@@ -41,9 +41,11 @@ QC_LIMITS = {"ratio_cv_max": 0.10, "std_pair_cv_max": 0.10, "z_prime_min": 0.5, 
 CV_GROUPS = ("vehicle", "reference_bridge", "condition")
 RANGE_Q = (0.05, 0.95)      # a bridge group's mean lies between IC5 and IC95 of its plate's standard curve
 CLIP_NM = 1e5               # analyze.responses clips the inverted standard curve here (and at 0)
-PLATEAU = 0.9               # (F - V_fu) / (R_fu - V_fu) below this: the bridged value leans on equal potency
-_POTENCY = ("assumes the follow-up cells have the main plate's potency; not checked on this plate (a 1.4-fold "
-            "potency change between days moves this value about 15 percent)")
+PLATEAU = 0.9               # (F - V_fu) / (R_fu - V_fu) at or above this: a plateau condition
+ZERO_SHARE = 0.10           # a vehicle group fails on 0-clipped wells only above this share of its wells
+POTENCY_FOLD, POTENCY_SHARE = 1.4, 0.05     # the caveat: a 1.4-fold potency change moves the value over 5 percent
+_POTENCY = "assumes the follow-up cells have the main plate's potency; not checked on this plate"
+_TUBE_F = "the value assumes tube F's concentration, which no well on the plate checks"
 _SECTIONS = (("software_replay", "SOFTWARE REPLAY"), ("execution", "ACTUAL EXECUTION"), ("qc", "QC"))
 _NS = "No report was written. Nothing was sent to the robot."
 
@@ -193,7 +195,10 @@ def software_section(inp: dict) -> dict:
             f"{(D.get('packet') or {}).get('packet_sha')}) are the bytes the decision recorded" if not off else
             f"NOT the bytes the decision recorded: {', '.join(off)}")
             + f"; prompt {_s(prompt) if prompt else 'none (builtin policy)'}"))
-    if R is None:
+    if R is None and D is not None and not D.get("buildable"):     # OP4-4: prepare refuses it; say why and the way on
+        checks.append(_check("resolved", None, "none: " + (unbuildable(inp["root"], inp["campaign"]) or
+                                                           "this campaign's decision builds no follow-up")))
+    elif R is None:
         todo("resolved", "step-01/resolved.json", "prepare")
     else:
         tag, own, ptag = R.get("tag"), fp.tag_of(R), _at(P, "followup", "tag")
@@ -315,7 +320,7 @@ def execution_section(inp: dict) -> dict:
 
     sent = {r.get("dispatch_id"): r for r in events("start_sent")}
     back, closed = ({r.get("dispatch_id"): r for r in events(n)} for n in ("start_returned", "reconciled"))
-    started = [r for r in st["runs"] if r.get("started_at")]
+    started = st["started"]
     run = st["spent_by"] or (started[-1] if started else None)      # the run that spent the decision reads first
     s = _sent(inp, run)
     robot, line = _robot(s.get("robot") or next((r.get("robot") for r in events("upload_sent")), None))
@@ -331,7 +336,12 @@ def execution_section(inp: dict) -> dict:
         how = ("still OPEN: reconcile first" if c is None else f"closed with no run, by {c.get('by')}"
                if not c.get("run_id") else f"reconciled by {c.get('by')}: run {c['run_id']} ({c.get('status')} then, "
                                            f"{'started' if c.get('started_at') else 'never started'})")
-        findings.append(f"dispatch   {did} ({x.get('mode')}) sent {x.get('at')}: {out}; {how}")
+        findings.append(f"dispatch   {did} ({x.get('mode')}) sent {x.get('at')}: {out}; {how}" + (
+            "; --nothing-ran: the operator stated that no run of this protocol had started unseen while the robot's "
+            "run list rolled over" if x.get("nothing_ran") else ""))
+    findings += [f"adopted    run {r['run_id']} ({r.get('mode')}, {r.get('status') or 'no longer listed'}), by "
+                 f"{r.get('by')}: {r.get('note')}" for r in st["runs"] if r.get("adopted")]
+    real = list(dict.fromkeys(r["run_id"] for r in started if r.get("mode") == "real"))
     checks: list[dict] = []
     sec = {"verdict": None, "robot": robot, "run": None, "findings": findings, "checks": checks}
     if j["unreadable"]:
@@ -346,6 +356,10 @@ def execution_section(inp: dict) -> dict:
             "no started run is reconciled in this journal (a run started outside followup_run dispatch counts once "
             "reconcile --adopt-run records it)"]}
     rid, mode = run.get("run_id"), run.get("mode")
+    if real:                        # RS4-6: one decision, one started real run
+        checks.append(_check("played once", len(real) == 1, f"the decision played once, in run {real[0]}" if len(real)
+                             == 1 else f"the decision played {len(real)} times ({', '.join(real)}); this section "
+                                       f"reads run {rid}"))
     pulled = [p for p in st["pulled"] if p.get("run_id") == rid]
     p, log = (pulled[-1] if pulled else None), inp["run_logs"].get(rid)
     info = {"id": rid, "mode": mode, "status": run.get("status"), "started_at": run.get("started_at"),
@@ -393,6 +407,7 @@ def execution_section(inp: dict) -> dict:
                                  "the run ended and the log is complete" if ended else
                                  "the run had not ended or the log is incomplete: pull again once it has ended")
                              + ("" if intact else "; NOT the bytes the journal recorded")))
+    outside = run.get("adopted") or (run.get("seen") or {}).get("made_by_robot_start") is False    # RS4-2
     if ended:                       # the run's own checks, once it has ended and its log is complete
         checks += [
             _check("status", data.get("status") == "succeeded", f"the run ended {data.get('status')}"),
@@ -411,11 +426,12 @@ def execution_section(inp: dict) -> dict:
                 f", none missing of the {len(want)} from LPC run {s.get('offsets_from_run')}" if want is not None
                 and not short else f"; missing {', '.join(f'{u} in {sl}' for u, sl in short)} of LPC run "
                                    f"{s.get('offsets_from_run')}" if short else
+                "; adopted: no dispatch journaled LPC offsets" if run.get("adopted") else
                 "; start_sent journaled no LPC offsets to compare")),
-            _check("dispatch", not run.get("adopted"), f"run {rid} went through followup_run dispatch "
-                                                       f"{run.get('dispatch_id')}" if not run.get("adopted") else
-                   f"run {rid} was started outside followup_run dispatch ({run.get('by')}): no operator OK, mount, "
-                   "lift or Skip pauses check came before it started")]
+            _check("dispatch", not outside, f"run {rid} went through followup_run dispatch {run.get('dispatch_id')}"
+                   if not outside else f"run {rid} was started outside followup_run dispatch ({run.get('by')}"
+                   + ("" if run.get("adopted") else f"; robot start of {run.get('dispatch_id')} did not report it")
+                   + "): no operator OK, mount, lift or Skip pauses check came before it started")]
     verdict = ("FAKE ROBOT (no verdict)" if robot and robot["fake"] else
                "FAIL" if any(c["ok"] is False for c in checks) else
                "NOT PULLED" if any(c["ok"] is None for c in checks) else f"PASS ({mode})")
@@ -463,28 +479,55 @@ def _decision(decision: dict) -> dict:
     return decision["decision"] if isinstance(decision.get("decision"), dict) else decision
 
 
-def _span(sc: dict, groups: dict) -> dict:
+def _span(sc: dict, groups: dict, vehicles=()) -> dict:
     """IC5..IC95 of standard curve sc (IC_q = IC50 x (q / (1 - q))^(1 / hill)) and each group (name -> responses) whose
-    mean lies outside it or that holds a clipped well (0 or CLIP_NM), as "name mean (n clipped)"."""
+    mean lies outside it or that holds a clipped well, as "name mean (n clipped)". A well at CLIP_NM counts in every
+    group; a well at 0 counts in every group but a vehicle (vehicles: their names), which counts its 0 wells only
+    above ZERO_SHARE of them (a basal vehicle near the curve top inverts to 0 now and then; its mean still counts)."""
     lo, hi = (sc["ic50_nM"] * (q / (1.0 - q)) ** (1.0 / sc["hill"]) for q in RANGE_Q)
     out = []
     for g, xs in groups.items():
-        m, clipped = _mean(xs), sum(x <= 0.0 or x >= CLIP_NM for x in xs)
+        m, top, zero = _mean(xs), sum(x >= CLIP_NM for x in xs), sum(x <= 0.0 for x in xs)
+        clipped = top + (zero if g not in vehicles or zero > ZERO_SHARE * len(xs) else 0)
         if m is not None and (clipped or not lo <= m <= hi):
             out.append(f"{g} {m:.1f}" + (f" ({clipped} clipped)" if clipped else ""))
     return {"ic5_nM": lo, "ic95_nM": hi, "out": out}
 
 
+def _terms(xs: list, g: float) -> tuple[list, list, list]:
+    """The delta-method terms of the bridged value over its 5 groups (V_main, the anchors, V_fu, R_fu, F): the
+    derivatives, the standard errors of the means and the wells per group (1 anchor: R_fu's CV and wells)."""
+    (vm, rm, vf, rf, f), sd = map(_mean, xs), [statistics.stdev(x) if len(x) > 1 else None for x in xs]
+    n = [len(x) for x in xs]
+    if sd[1] is None:
+        sd[1], n[1] = sd[3] / rf * rm, n[3]
+    w = rm - vm
+    d = [1 - g, g, w * (f - rf) / (rf - vf) ** 2, -w * (f - vf) / (rf - vf) ** 2, w / (rf - vf)]
+    return d, [s / math.sqrt(len(x)) for s, x in zip(sd, xs)], n
+
+
 def _interval(xs: list, g: float) -> dict | None:
-    """About 95 percent (1.96 standard errors) of the bridged value from the spread of its 5 groups (V_main, the
-    anchors, V_fu, R_fu, F), first order (delta method). With 1 anchor, that well's spread is R_fu's CV."""
+    """About 95 percent of the bridged value from the spread of its 5 groups, first order (delta method), with a t
+    quantile at the Welch-Satterthwaite degrees of freedom of the 5 terms (few wells per group: 1.96 covers about 85
+    percent). With 1 anchor, that well's spread is R_fu's CV, and its degrees of freedom R_fu's."""
+    from scipy.stats import t as student
     if not xs[1] or any(len(x) < 2 for i, x in enumerate(xs) if i != 1):
         return None
-    (vm, rm, vf, rf, f), sd = map(_mean, xs), [statistics.stdev(x) if len(x) > 1 else None for x in xs]
-    sd[1] = sd[1] if sd[1] is not None else sd[3] / rf * rm
-    w, se = rm - vm, [s / math.sqrt(len(x)) for s, x in zip(sd, xs)]
-    d = (1 - g, g, w * (f - rf) / (rf - vf) ** 2, -w * (f - vf) / (rf - vf) ** 2, w / (rf - vf))
-    return {"half_width_IP1_nM": 1.96 * math.sqrt(sum((a * b) ** 2 for a, b in zip(d, se))), "anchors": len(xs[1])}
+    d, se, n = _terms(xs, g)
+    c = [a * b for a, b in zip(d, se)]
+    var, den = sum(x * x for x in c), sum(x ** 4 / (k - 1) for x, k in zip(c, n))
+    df = var * var / den if den > 0 else math.inf
+    q = float(student.ppf(0.975, df)) if math.isfinite(df) else 1.959964
+    return {"half_width_IP1_nM": q * math.sqrt(var), "anchors": len(xs[1]), "df": df, "t": q}
+
+
+def _g_se(xs: list) -> float | None:
+    """The standard error of g = (F - V_fu) / (R_fu - V_fu) from the follow-up wells' spread (delta method)."""
+    if any(len(x) < 2 for x in xs[2:]):
+        return None
+    (vf, rf, f), se = map(_mean, xs[2:]), [statistics.stdev(x) / math.sqrt(len(x)) for x in xs[2:]]
+    d = ((f - rf) / (rf - vf) ** 2, -(f - vf) / (rf - vf) ** 2, 1 / (rf - vf))
+    return math.sqrt(sum((a * b) ** 2 for a, b in zip(d, se)))
 
 
 def bridge(main_plan, main_resp, decision, fu_plan, fu_resp, bridge_uM, *, main_curve_ok=True, fu_curve_ok=True,
@@ -506,24 +549,27 @@ def bridge(main_plan, main_resp, decision, fu_plan, fu_resp, bridge_uM, *, main_
     vm, rm, vf, rf, f = map(_mean, xs)
     out = {"value_IP1_nM": None, "anchors": anchors, "main_vehicle": vm, "main_reference": rm, "fu_vehicle": vf,
            "fu_reference": rf, "fu_condition": f, "window_ratio": None, "reason": None, "range": None,
-           "fraction_of_window": None, "potency_checked": False, "interval": None}
+           "fraction_of_window": None, "fraction_se": None, "potency_checked": False, "interval": None}
     if not (main_curve_ok and fu_curve_ok):
         return {**out, "reason": "std_curve_failed"}
     if main_curve and fu_curve:
-        names = list(groups)
-        out["range"] = {"main": _span(main_curve, {k: groups[k] for k in names[:2]}),
-                        "followup": _span(fu_curve, {k: groups[k] for k in names[2:]})}
+        names, veh = list(groups), ("main vehicle", "follow-up vehicle")
+        out["range"] = {"main": _span(main_curve, {k: groups[k] for k in names[:2]}, veh),
+                        "followup": _span(fu_curve, {k: groups[k] for k in names[2:]}, veh)}
+    if None not in (vf, rf, f) and rf > vf:     # the follow-up plate alone: measured whatever the range says
+        out.update(fraction_of_window=(f - vf) / (rf - vf), fraction_se=_g_se(xs))
     if rm is None:
         return {**out, "reason": "no_clean_anchor"}
     if None in (vm, vf, rf, f):
         return {**out, "reason": "missing_wells"}
+    if rf > vf and rm > vm:         # SCI-R4-1: the window too, before the range decides
+        out["window_ratio"] = (rf - vf) / (rm - vm)
     if out["range"] and (out["range"]["main"]["out"] or out["range"]["followup"]["out"]):
         return {**out, "reason": "out_of_range"}
     if rf <= vf or rm <= vm:
         return {**out, "reason": "no_window"}
-    g = (f - vf) / (rf - vf)
-    return {**out, "value_IP1_nM": vm + g * (rm - vm), "window_ratio": (rf - vf) / (rm - vm), "fraction_of_window": g,
-            "interval": _interval(xs, g)}
+    g = out["fraction_of_window"]
+    return {**out, "value_IP1_nM": vm + g * (rm - vm), "interval": _interval(xs, g)}
 
 
 def refit(main_plan, main_resp, decision, chosen, y) -> dict:
@@ -666,6 +712,13 @@ def qc_section(inp: dict, execution: dict) -> dict:
             "outside or clipped: " + ", ".join(x["out"]) if x["out"] else "its bridge groups inside")
             for k, x in (("main", rng["main"]), ("follow-up", rng["followup"]))) if rng else
         f"not checked ({why or 'no standard curve'})")))
+    g, se = (b or {}).get("fraction_of_window"), (b or {}).get("fraction_se")
+    cap = 1 + max(0.05, 3 * se) if se is not None else 1.05       # a sound plate gives g near 1 at most (SCI-R4-2)
+    checks.append(_check("condition vs reference bridge", g is not None and g <= cap, (
+        f"condition at {g:.2f} of the follow-up window, at most {cap:.2f} (1 + max(0.05, 3 SE))" if g <= cap else
+        f"condition at {g:.2f} of the follow-up window, above {cap:.2f} (1 + max(0.05, 3 SE)): tubes R and F swapped, "
+        "tube R diluted or missing, or the reference not at plateau on this plate") if g is not None else
+        f"not measured ({why or 'no window'})"))
     checks.append(_check("bridged value", y is not None,
                          f"{_g(y, '.1f')} IP1 nM" if y is not None else f"none ({why})"))
     sec["findings"] = [f"intake     {fi['file']} ({ev['follow-up intake']}, {_s(fi['sha256'])}): "
@@ -673,8 +726,14 @@ def qc_section(inp: dict, execution: dict) -> dict:
     if m:
         sec["findings"].append(f"standards  curve {'ok' if m['std_curve_ok'] else 'FAILED'}, IC50 "
                                f"{_g(m['std_ic50_nM'], '.1f')} nM vs main {_g(m['main_std_ic50_nM'], '.1f')} nM")
-    off = b is not None and b["fraction_of_window"] is not None and b["fraction_of_window"] < PLATEAU
+    hill = ((r or {}).get("before") or {}).get("hill")
+    shift = (abs(hill) * g * (1 - g) * math.log(POTENCY_FOLD) * (b["main_reference"] - b["main_vehicle"])
+             if y is not None and g is not None and isinstance(hill, (int, float)) else None)     # SCI-R4-5
+    off = shift is not None and shift > POTENCY_SHARE * abs(y)
+    caveat = (f"{_POTENCY} (a {POTENCY_FOLD:g}-fold potency change between days moves this value about {shift:.0f} "
+              f"IP1 nM, {100 * shift / abs(y):.0f} percent)" if off else "")
     if b:
+        b["potency_shift_IP1_nM"] = shift
         ci = b["interval"]
         sec["findings"].append(
             f"bridge     {_g(y, '.1f')} IP1 nM on the main plate's scale" + (
@@ -684,13 +743,13 @@ def qc_section(inp: dict, execution: dict) -> dict:
             f"main vehicle {_g(b['main_vehicle'], '.1f')}, reference {_g(b['main_reference'], '.1f')}; follow-up "
             f"vehicle {_g(b['fu_vehicle'], '.1f')}, reference {_g(b['fu_reference'], '.1f')}, condition "
             f"{_g(b['fu_condition'], '.1f')}; window {_g(b['window_ratio'], '.2f')})" + (f"; {why}" if why else "")
-            + (f"; {_POTENCY}" if off else ""))
+            + (f"; {caveat}" if off else "") + (f"; {_TUBE_F}" if y is not None else ""))
     if r and r["after"]:
         before, after = r["before"] or {}, r["after"]
         sec["findings"].append(f"refit      EC50 {_g(before.get('ec50_uM'), '.4g')} -> "
                                f"{_g(after.get('ec50_uM'), '.4g')} uM, top {_g(before.get('top'), '.1f')} -> "
                                f"{_g(after.get('top'), '.1f')} IP1 nM, with the bridged value "
-                               f"({_condition(D.get('chosen') or {})})" + (f"; {_POTENCY}" if off else ""))
+                               f"({_condition(D.get('chosen') or {})})" + (f"; {caveat}" if off else ""))
     sec.update(metrics=m, bridge=b, refit=r, verdict="FIXTURE (no verdict)" if _evidence(inp) == "fixture" else
                "PASS" if all(c["ok"] for c in checks) else "FAIL")
     return sec

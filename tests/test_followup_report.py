@@ -42,8 +42,10 @@ LIMIT_CHECKS = ("ratio CV vehicle", "ratio CV reference bridge", "ratio CV condi
                 "standard IC50 fold vs main", "window vs main")
 
 
-def measured_intake(plan_path, work: pathlib.Path, seed, ids, run_id, out: pathlib.Path, **kw) -> pathlib.Path:
-    """Simulated counts as a measured reader export would bring them: plate ids of our own, no label column."""
+def measured_intake(plan_path, work: pathlib.Path, seed, ids, run_id, out: pathlib.Path, swap=None,
+                    **kw) -> pathlib.Path:
+    """Simulated counts as a measured reader export would bring them: plate ids of our own, no label column; swap
+    moves assay-plate wells' counts to other wells (tubes swapped at the deck)."""
     fx = fu.make_fixture(plan_path, work / "fx", seed, **kw)
     with open(fx["csv"], newline="") as f:
         rows = list(csv.DictReader(f))
@@ -51,8 +53,8 @@ def measured_intake(plan_path, work: pathlib.Path, seed, ids, run_id, out: pathl
     with open(export, "w", newline="") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(["plate_id", "well", "620", "665"])
-        w.writerows([ids["standards" if "-STD-" in r["plate_id"] else "assay"], r["well"], r["620"], r["665"]]
-                    for r in rows)
+        w.writerows([ids["standards" if "-STD-" in r["plate_id"] else "assay"], r["well"] if "-STD-" in r["plate_id"]
+                     else (swap or {}).get(r["well"], r["well"]), r["620"], r["665"]] for r in rows)
     fio.write_once(out, reader_packet.packet(plan_path, [export], assay_plate_id=ids["assay"],
                                              standards_plate_id=ids["standards"], run_id=run_id))
     return out
@@ -96,8 +98,9 @@ def engine_record(root: pathlib.Path) -> None:
         "tips": {"ok": True, "expected": picks, "engine": picks}, "runtime_parameters": PARAMS, "ok": True})
 
 
-def real_run(root: pathlib.Path) -> None:
-    """The journal of a reconciled, started real run on a robot that is not the fake, and its pulled log."""
+def real_run(root: pathlib.Path, sent: dict | None = None, seen: dict | None = None) -> None:
+    """The journal of a reconciled, started real run on a robot that is not the fake, and its pulled log; sent and
+    seen: more fields of its start_sent and its reconciled row's seen."""
     s1 = root / "step-01"
     res = fio.read_json(s1 / "resolved.json")
     sha, name = fio.sha256_file(s1 / res["protocol_file"]), res["protocol_name"]
@@ -111,11 +114,12 @@ def real_run(root: pathlib.Path) -> None:
                        lpc_parameters=PARAMS, lpc_offsets=[{"definitionUri": o["definitionUri"], "slot":
                                                             o["location"]["slotName"]} for o in OFFSETS],
                        expected_parameters=PARAMS, expected_from="the main run log", operator_ok=sha[:12],
-                       note="deck matches the sheet", robot=ROBOT, runs_before=[LPC], evidence="measured")
+                       note="deck matches the sheet", robot=ROBOT, runs_before=[LPC], evidence="measured",
+                       **(sent or {}))
     fio.journal_append(s1, "start_returned", dispatch_id=did, rc=0, created_run_id=RUN,
                        new_runs=[{"id": RUN, "status": "running"}], printed=[], error=None)
     fio.journal_append(s1, "reconciled", dispatch_id=did, run_id=RUN, mode="real", status="running", created_at=T[0],
-                       started_at=T[1], by=f"operator --confirm-run {RUN[:12]}")
+                       started_at=T[1], by=f"operator --confirm-run {RUN[:12]}", **({"seen": seen} if seen else {}))
     cmds = [{"id": f"{RUN}-command-{i:04d}", "commandType": t, "params": p, "status": "succeeded", "createdAt": T[1],
              "startedAt": T[1], "completedAt": T[2], "error": None} for i, (t, p) in enumerate(COMMANDS)]
     run = {"id": RUN, "protocolId": PID, "status": "succeeded", "current": False, "createdAt": T[0], "startedAt": T[1],
@@ -389,7 +393,7 @@ def test_qc_pass_needs_everything(tmp_path, monkeypatch):
                                                  if r["event"] not in ("reconciled", "pulled")]),
              "FAIL", {"execution", "run id"}),
             (lambda x: fu_data(x).update(complete=False), "FAIL",
-             {"coverage", *LIMIT_CHECKS, "bridged value", "bridge in range"}),
+             {"coverage", *LIMIT_CHECKS, "bridged value", "bridge in range", "condition vs reference bridge"}),
             (lambda x: x.update(resolved=None), "FAIL", {"records bound", "execution"}),
             (lambda x: x.update(intake=None), "NO DATA", set())):
         sec = qc(change)
@@ -559,11 +563,14 @@ def test_potency_caveat_off_the_plateau(tmp_path, real_campaign):
     engine_record(root)
     real_run(root)
     j, txt = frep.write_report(root)
-    caveat = ("; assumes the follow-up cells have the main plate's potency; not checked on this plate (a 1.4-fold "
-              "potency change between days moves this value about 15 percent)")
-    noted = [ln.split()[0] for ln in txt.read_text().splitlines() if ln.endswith(caveat)]
-    assert noted == ["bridge", "refit"], noted
     b = fio.read_json(j)["qc"]["bridge"]
+    shift = b["potency_shift_IP1_nM"]       # round 4 SCI-R4-5: hill x g(1 - g) x ln 1.4 x (R_main - V_main)
+    caveat = ("; assumes the follow-up cells have the main plate's potency; not checked on this plate (a 1.4-fold "
+              f"potency change between days moves this value about {shift:.0f} IP1 nM, "
+              f"{100 * shift / b['value_IP1_nM']:.0f} percent)")
+    noted = [ln.split()[0] for ln in txt.read_text().splitlines() if caveat in ln]
+    assert noted == ["bridge", "refit"], noted
+    assert 0.13 < shift / b["value_IP1_nM"] < 0.17 and 0.45 < b["fraction_of_window"] < 0.55     # about 15 percent
     assert b["fraction_of_window"] < frep.PLATEAU and b["potency_checked"] is False and b["value_IP1_nM"] is not None
     plateau = frep.build_report(real_campaign)["qc"]
     assert plateau["bridge"]["fraction_of_window"] >= frep.PLATEAU and plateau["bridge"]["potency_checked"] is False
@@ -642,3 +649,106 @@ def test_no_data_and_practice_run_hints(real_campaign, tmp_path):
     assert (fx["verdict"], fx["findings"]) == ("NO DATA", [
         "no follow-up reader intake: FIXTURE reads become step-01/FIXTURE_intake.json (python -m flexbench.followup "
         "fixture --plan step-01/plan.json --out step-01 --seed <n>)"])
+
+
+# ------------------------------------------------------------------ round 4
+def test_vehicle_wells_at_zero_do_not_fail_a_sound_main_plate(tmp_path):
+    """Round 4 SCI-R4-1: a main plate at 0.5x cells has a basal vehicle near its curve's top, so 2 of its 68 vehicle
+    wells invert to 0 IP1 while the group mean (13.3) sits inside IC5..IC95 (8.0-1576.6): the vehicle groups fail only
+    above 10 percent of their wells at 0 (an anchor, the reference bridge or the condition still fails on one). QC
+    PASS with a window, where round 3 failed 'bridge in range' and left the window unmeasured."""
+    root = campaign(tmp_path, measured=True, cells=(0.5, 0.8), seeds=(10, 11))
+    engine_record(root)
+    real_run(root)
+    qc = frep.build_report(root)["qc"]
+    b, main = qc["bridge"], qc["bridge"]["range"]["main"]
+    assert qc["verdict"] == "PASS" and main["out"] == [] and b["value_IP1_nM"] is not None, failed(qc)
+    assert main["ic5_nM"] < b["main_vehicle"] < main["ic95_nM"] and 0.5 < b["window_ratio"] < 2.0
+    curve = {"ic50_nM": 100.0, "hill": 1.0}
+    assert frep._span(curve, {"main vehicle": [0.0] * 2 + [20.0] * 66}, ("main vehicle",))["out"] == []
+    assert frep._span(curve, {"main vehicle": [0.0] * 8 + [20.0] * 60}, ("main vehicle",))["out"] == [
+        "main vehicle 17.6 (8 clipped)"]                               # 8 of 68: over 10 percent
+    assert frep._span(curve, {"main anchors": [0.0, 400.0]}, ("main vehicle",))["out"] == ["main anchors 200.0 (1 "
+                                                                                         "clipped)"]
+
+
+def test_condition_above_its_reference_bridge_fails_qc(tmp_path):
+    """Round 4 SCI-R4-2: tubes R and F swapped at the deck: on a mid-curve condition the condition reads about twice
+    its reference bridge's window and the bridged value would be several times the truth. QC FAILs 'condition vs
+    reference bridge' (above 1 + max(0.05, 3 SE)) and names the likely causes, where it used to PASS; unswapped, the
+    same plate passes it. The bridge line says the value assumes tube F's concentration."""
+    swap = {f"{a}3": f"{b}3" for a, b in zip("ABCDEFGH", "EFGHABCD")}
+    qcs = {}
+    for name, sw in (("sound", None), ("swapped", swap)):
+        root = campaign(tmp_path / name, fault=None, measured=True, fu_reads=False)
+        s1 = root / "step-01"
+        measured_intake(s1 / "plan.json", tmp_path / name / "fu", 11, FU_IDS, RUN, s1 / "intake.json", swap=sw,
+                        cells_scale=1.6)        # the swapped window stays inside 'window vs main' (0.73)
+        engine_record(root)
+        real_run(root)
+        qcs[name] = frep.build_report(root)["qc"]
+    sound, bad = qcs["sound"], qcs["swapped"]
+    assert sound["verdict"] == "PASS" and 0.4 < sound["bridge"]["fraction_of_window"] < 0.6
+    assert any(f.endswith("; the value assumes tube F's concentration, which no well on the plate checks")
+               for f in sound["findings"] if f.startswith("bridge "))
+    g, se = bad["bridge"]["fraction_of_window"], bad["bridge"]["fraction_se"]
+    assert bad["verdict"] == "FAIL" and failed(bad) == {"condition vs reference bridge"} and g > 1.5 and se < 0.1, \
+        failed(bad)
+    detail = next(c["detail"] for c in bad["checks"] if c["name"] == "condition vs reference bridge")
+    assert detail.endswith("tubes R and F swapped, tube R diluted or missing, or the reference not at plateau on this "
+                           "plate"), detail
+
+
+def test_interval_takes_a_t_quantile(real_campaign):
+    """Round 4 SCI-R4-3: the interval uses a Welch-Satterthwaite t quantile, not 1.96: small groups (2 anchors, 4
+    bridge and 4 condition wells) give a few degrees of freedom, so 'about 95 percent' holds in simulation."""
+    from scipy import stats
+    inp = frep.load_inputs(real_campaign)
+    ci = frep.qc_section(inp, frep.execution_section(inp))["bridge"]["interval"]
+    assert 2.0 < ci["df"] < 40 and ci["t"] == pytest.approx(stats.t.ppf(0.975, ci["df"])) and ci["t"] > 1.96
+
+
+def test_potency_caveat_follows_the_computed_shift(real_campaign, monkeypatch):
+    """Round 4 SCI-R4-5: the caveat comes from the computed shift, hill x g(1 - g) x ln 1.4 x (R_main - V_main), when
+    it is over 5 percent of the value, not from g under 0.9: at g 0.895 on this plate (hill about 1.35) the shift is
+    under 5 percent, so no caveat, where round 3 printed its fixed 'about 15 percent'."""
+    real = frep.bridge
+
+    def at(*a, **kw):
+        b = real(*a, **kw)
+        y = b["main_vehicle"] + 0.895 * (b["main_reference"] - b["main_vehicle"])
+        return {**b, "fraction_of_window": 0.895, "value_IP1_nM": y}
+
+    monkeypatch.setattr(frep, "bridge", at)
+    inp = frep.load_inputs(real_campaign)
+    sec = frep.qc_section(inp, frep.execution_section(inp))
+    b = sec["bridge"]
+    assert 0.04 < b["potency_shift_IP1_nM"] / b["value_IP1_nM"] < 0.05 and b["fraction_of_window"] < 0.9
+    assert not any(frep._POTENCY in f for f in sec["findings"]) and sec["verdict"] == "PASS"
+
+
+def test_execution_names_every_real_run_and_override(real_campaign, tmp_path):
+    """Round 4 RS4-6, RS4-7, RS4-2: a second started real run of the decision, recorded by --adopt-run, FAILs 'played
+    once' and is named; a dispatch's --nothing-ran is shown; a confirmed run robot start did not make FAILs the
+    dispatch check."""
+    root = tmp_path / "two"
+    shutil.copytree(real_campaign, root)
+    fio.journal_append(root / "step-01", "reconciled", dispatch_id="adopt-run-x", run_id="run-x", mode="real",
+                       status="succeeded", created_at=T[2], started_at=T[3], by="operator --adopt-run run-x --as real",
+                       note="Run again at the touchscreen", adopted=True, unlisted=False, protocol_id=PID)
+    ex = frep.build_report(root)["execution"]
+    detail = next(c["detail"] for c in ex["checks"] if c["name"] == "played once")
+    assert ex["verdict"] == "FAIL" and failed(ex) == {"played once"} and f"played 2 times ({RUN}, run-x)" in detail
+    assert any(f.startswith("adopted    run run-x (real, succeeded)") for f in ex["findings"])
+    for kw, what in (({"sent": {"nothing_ran": True}}, "--nothing-ran"), ({"seen": {"made_by_robot_start": False}},
+                                                                          "dispatch")):
+        root = campaign(tmp_path / what.strip("-"), measured=True)
+        engine_record(root)
+        real_run(root, **kw)
+        ex = frep.build_report(root)["execution"]
+        if what == "dispatch":
+            assert ex["verdict"] == "FAIL" and failed(ex) == {"dispatch"}, failed(ex)
+            assert "robot start of " in next(c["detail"] for c in ex["checks"] if c["name"] == "dispatch")
+        else:
+            assert ex["verdict"] == "PASS (real)" and any("--nothing-ran: the operator stated" in f
+                                                          for f in ex["findings"])

@@ -9,6 +9,7 @@ import copy
 import hashlib
 import json
 import os
+import pathlib
 import re
 import shlex
 
@@ -135,8 +136,44 @@ def test_cells_mix_leaves_the_trough_its_dead_volume(main_plan, monkeypatch):
     assert load - 8 * cells[0]["mix_before"][1] >= DEAD_RES_UL
     assert ("A3 cells in stimulation buffer: 1450 uL; the robot mixes 2 x 100 uL before the first column, capped so "
             "the trough keeps its 600 uL\n") in fp.deck_sheet(res, plan, "camp")
-    monkeypatch.setattr(fp, "DEAD_RES_UL", 1100.0)      # (1450 - 1100) / 8 = 43.75 uL: under 50
+    monkeypatch.setattr(fp, "_MIX_MIN_UL", 110.0)       # the cap, (1450 - 600) / 8 = 106.25 down to 100 uL: under 110
     assert refusal(fp.followup_plan, main_plan, fp.choose(main_plan, REPEAT), 10.0) == "not_built"
+
+
+def test_trough_loads_keep_the_tips_under_at_the_main_runs_lift(main_plan, tmp_path):
+    """Round 4 SCI-R4-4: Raise heights lifts every trough tip, so the trough loads keep 0.5 mm of liquid over the
+    tips (asp_z + lift) at their last draws: at lift 0 finalize's own loads (600 uL dead covers the 412 uL needed), at
+    the main run's 1.0 mm a dead volume of 939 uL, in the plan, the protocol, resolved.json and the sheet. The
+    trough geometry is the installed reservoir definition's."""
+    import opentrons_shared_data
+    d = pathlib.Path(opentrons_shared_data.__file__).parent / "data/labware/definitions/2/nest_12_reservoir_15ml/3.json"
+    secs = sorted(json.loads(d.read_text())["innerLabwareGeometry"]["cuboidalWell"]["sections"],
+                  key=lambda s: s["bottomHeight"])
+    keys = ("bottomHeight", "topHeight", "bottomXDimension", "bottomYDimension", "topXDimension", "topYDimension")
+    assert fp._TROUGH == tuple(tuple(s[k] for k in keys) for s in secs)
+    assert [round(fp.trough_uL(1.5 + i / 2)) for i in range(7)] == [412, 658, 938, 1219, 1500, 1782, 2063]
+    (res0, plan0), (res1, plan1) = (resolved(main_plan, "fresh", evidence="measured", lift_mm=x) for x in (0.0, 1.0))
+    assert {w: r["load_uL"] for w, r in plan0["reservoir"].items()} == plan0["reservoir_load_uL"] == {
+        "A1": 9100, "A2": 1200, "A3": 1450, "A4": 1100, "A5": 1350, "A6": 850}             # finalize's, as before
+    assert (res0["trough_lift_mm"], res1["trough_lift_mm"], fp.trough_dead_uL(plan1, 1.0)) == (0.0, 1.0, 939)
+    drawn = fp.nominal_run(plan1, infinite=True).drawn
+    for plan, lift in ((plan0, 0.0), (plan1, 1.0)):
+        left = [r["load_uL"] - drawn[("res12", w)] for w, r in plan["reservoir"].items()]
+        assert min(left) >= fp.trough_uL(1.0 + lift + 0.5) and min(left) >= DEAD_RES_UL
+    short = [w for w, r in plan0["reservoir"].items() if r["load_uL"] - drawn[("res12", w)] < fp.trough_uL(2.5)]
+    assert len(short) == 6 and res1["tag"] != res0["tag"]            # lift-0 loads leave every trough short at 1 mm
+    assert plan1["reservoir"]["A3"]["load_uL"] == 1800 and all(a["ok"] for a in res1["available"])
+    assert [a["dead_uL"] for a in res1["available"] if a["where"].startswith("D2")] == [939] * 6
+    assert '"A3",\n  "cells in stimulation buffer",\n  1800.0\n' in fp.render_followup(plan1, res1)    # LIQUIDS
+    mix =next(op for op in plan1["ops"] if op["step"] == "cells")["transfers"][0]["mix_before"]
+    assert plan1["reservoir"]["A3"]["load_uL"] - 8 * mix[1] >= 939
+    main = "Pipette mount left, Skip pauses off, Raise heights 1 mm (from the main run log)"
+    sheet = fp.deck_sheet(res1, plan1, tmp_path, main_values=main)
+    for want in (f"capped so the trough keeps its 939 uL\n", "A3 cells in stimulation buffer: 1800 uL",
+                 "  The trough loads keep 0.5 mm of liquid over the tips at Raise heights 1 mm, the main run's (its "
+                 "log).\n", f"     The main run's values: {main}.\n"):            # round 4 OP4-8
+        assert want in sheet, want
+    assert "--expect-mount" not in sheet and "troughs_short" in fp.deck_sheet(res0, plan0, tmp_path)
 
 
 def test_pause_texts_unseal_and_resume(main_plan):
@@ -268,6 +305,68 @@ def test_resolve_record(main_plan, monkeypatch):
     assert refusal(resolved, main_plan, master_uL=20.0) == "master_short"
 
 
+def test_deck_sheet_renews_every_new_or_fresh_slot(main_plan, tmp_path):
+    """Round 4 OP4-1, OP4-2: before the real run the sheet renews every slot its deck table marks NEW or fresh: the
+    deep-well plate in C2 too, whose column 11 a water practice leaves holding 965 uL and whose standards column it
+    leaves holding 20 uL. And every run starts with followup_run dispatch, never with Run again or Start."""
+    for tips in ("fresh", "operator"):
+        res, plan = resolved(main_plan, tips, evidence="measured", starts={"t50": ("A2", 5), "t200": ("C1", 2),
+                                                                          "t1000": ("C3", 2)} if tips == "operator"
+                             else None)
+        lines = fp.deck_sheet(res, plan, tmp_path).splitlines()
+        table = lines[lines.index("3. Deck (every slot not listed stays empty; NEW assay plate and NEW standards "
+                                  "plate)") + 2:lines.index("4. Tip racks (check each grid against the rack on the "
+                                                            "deck)")]
+        new = {f[0] for f in map(str.split, table) if len(f) > 2 and re.fullmatch(r"[A-D][1-4]", f[0])
+               and f[2] in ("NEW", "fresh")}
+        racks = {r["slot"] for r in res["tips"]["racks"]}
+        at = [i for i, ln in enumerate(lines) if ln.endswith(". Practice run, then the real run")
+              or ". Run steps" in ln]
+        renew = lines[at[0]:at[1]]
+        named = {w.strip(",:") for ln in renew if ln.startswith("    ") for w in ln.split()[:3] if w[:1] in "ABCD"}
+        assert {"D1", "C2", "D2", "B2", "B3"} <= new and new - racks <= named and racks <= named, (new, named)
+        assert "    C2: a NEW deep-well plate (column 11 empty; Std0..Std7 in column 12)" in renew
+        assert (tips == "fresh") == (racks <= new)
+        start = ("     Start every run this way, never with Start or Run again on the touchscreen or in the App: a run "
+                 "started there can only be adopted, and an adopted real run fails execution and QC.")
+        assert lines[lines.index(start) - 1].startswith("     (real mode without init --main-log: add --expect-mount ")
+        assert any("never with Run again or Start on the touchscreen or in the App." in ln for ln in renew)
+
+
+def test_practice_only_sheets_say_what_to_load_and_what_follows(main_plan, tmp_path):
+    """Round 4 OP4-5: a practice-only sheet (FIXTURE, tips mode plan or run-log, no clean anchor) says to load water,
+    reads no plate at step 6, and its After block goes on as pull's next line does: FIXTURE reads from followup
+    fixture; else the report, no intake, and why no real run follows in this campaign. A sheet that allows a real run
+    reads the plates at step 6 in the real run only."""
+    water = ("loads water in place of the cells, kit reagents, master and standards (at this sheet's volumes); its "
+             "plates are not read and give no intake.")
+    lone = {**REPEAT, "suspect_wells": ["A10", "A11"], "exclude_wells": ["A10", "E11"]}
+    sheets = {"fixture": fp.deck_sheet(*resolved(main_plan, "fresh"), "D"),
+              "plan": fp.deck_sheet(*resolved(main_plan, "plan", evidence="measured"), "D"),
+              "anchor": fp.deck_sheet(*resolved(main_plan, "fresh", evidence="measured", decision=lone), "D"),
+              "real": fp.deck_sheet(*resolved(main_plan, "fresh", evidence="measured"), "D")}
+    report = "  python -m flexbench.followup_report --dir D"
+    for k, text in sheets.items():
+        after = text[text.index("After the "):]
+        if k == "real":
+            assert water in text and "Practice only" not in text and "reader_packet" in after
+            assert ("     Real run only: read both NEW plates on the reader protocol of the main plates (the bridge "
+                    "to the main plate needs it), before you resume; a practice run's plates are not read.\n") in text
+            continue
+        assert f"Every run of this protocol is a practice run: it {water}" in text, k
+        assert "     Practice only: the plates are not read; resume." in text and "Real run only" not in text
+        assert "reader_packet --plan" not in after and "Export both" not in after, k
+        assert after.rstrip("\n").split("\n")[-2 if k != "fixture" else -1].removeprefix("[FIXTURE] ").startswith(
+            report), (k, after)
+    assert ("  python -m flexbench.followup fixture --plan D/step-01/plan.json --out D/step-01 --seed <n>\n"
+            in sheets["fixture"].replace("[FIXTURE] ", ""))
+    assert ("For a real run: a real run needs tips mode fresh or operator: start a new campaign folder (followup init "
+            "with this folder's step-00 plan and intake, then decide, prepare --tips fresh and check there).") in (
+        sheets["plan"])
+    assert ("For a real run: no follow-up of this decision can be bridged to the main plate (no clean main anchor at "
+            "10 uM), and a new campaign from these main records decides the same.") in sheets["anchor"]
+
+
 def test_deck_sheet(main_plan, tmp_path):
     res, plan = resolved(main_plan)
     text = fp.deck_sheet(res, plan, tmp_path / "camp")
@@ -295,10 +394,8 @@ def test_deck_sheet(main_plan, tmp_path):
                  "in the App.\n",
                  "  Label the NEW assay plate (B2) and NEW standards plate (B3) with the ids you will give "
                  "reader_packet.\n",
-                 "     Read both NEW plates on the reader protocol of the main plates (the bridge to the main plate "
-                 "needs it), before you resume.\n",
-                 "  Export both NEW plates' reads (columns plate_id,well,620,665), then make the intake",
-                 "/camp/step-01/runs (read-only); pull when it ends.\n", "8. After the run\n"):
+                 "     Practice only: the plates are not read; resume.\n",           # round 4 OP4-5
+                 "/camp/step-01/runs (read-only); pull when it ends.\n", "9. After the run\n"):
         assert want in text, want
     assert "Practice run, then the real run" not in text and "After the REAL run" not in text     # practice only
     assert text.isascii() and all(ln.startswith("[FIXTURE] ") for ln in text.splitlines())
@@ -311,10 +408,14 @@ def test_deck_sheet(main_plan, tmp_path):
     assert every.format("columns 1-6", "A1", "columns 1-6", "are") in measured and "--expect-mount <left or right>" in (
         measured) and "--mode <practice or real> " in measured
     practice = ("5. Practice run, then the real run\n  A practice run (--mode practice) loads water in place of the "
-                "cells, kit reagents, master and standards: its plates are not read and give no intake.\n  Before the "
-                "real run, renew: the tip columns the practice run took, NEW assay and standards plates, PCR plate D1 "
-                "with tubes R and F, the standards, and a fresh reservoir with cells.\n  Then the run steps below "
-                "again, with --mode real.\n\n6. Run steps (mode: practice or real)\n")       # round 3 OP-2
+                "cells, kit reagents, master and standards (at this sheet's volumes); its plates are not read and give "
+                "no intake.\n  Before the real run, renew every slot the deck table marks NEW or fresh, and the tip "
+                "columns the practice run took:\n    D1: a NEW PCR plate with tubes R and F\n    C2: a NEW deep-well "
+                "plate (column 11 empty; Std0..Std7 in column 12)\n    D2: a fresh reservoir with cells and kit "
+                "reagents\n    B2: a NEW assay plate\n    B3: a NEW standards plate\n    A1, B1, C3: racks whose "
+                "columns this run takes are full again (the grids above)\n  Then the run steps below again, with "
+                "--mode real: start it with followup_run dispatch (step 3), never with Run again or Start on the "
+                "touchscreen or in the App.\n\n6. Run steps (mode: practice or real)\n")       # round 3 OP-2, 4 OP4-1
     assert practice in measured and "\n8. After the REAL run\n" in measured
     lone = fp.deck_sheet(*resolved(main_plan, "fresh", evidence="measured", decision={       # round 2 PLAN-5
         **REPEAT, "suspect_wells": ["A10", "A11"], "exclude_wells": ["A10", "E11"]}), tmp_path).splitlines()
@@ -322,7 +423,7 @@ def test_deck_sheet(main_plan, tmp_path):
             "practice only")
     assert lone.index("1. Decision") < lone.index(warn) < lone.index("2. Hand steps before the run (mix after every "
                                                                      "hand step)")
-    assert "5. Run steps (mode: practice only: no clean main anchor at 10 uM)" in lone
+    assert "6. Run steps (mode: practice only: no clean main anchor at 10 uM)" in lone
     modes = [ln.split("--mode ")[1].split()[0] for ln in lone if "--mode " in ln]
     assert modes == ["practice", "practice"] and not any("--expect-mount" in ln for ln in lone)
     for sheet in (text, measured):      # what goes down: white plates (the load name fits clear ones), 1 percent DMSO
@@ -341,14 +442,14 @@ def test_deck_sheet(main_plan, tmp_path):
 
 FILL = {"<robot IP>": "127.0.0.1", "<run id>": "run-0001", "<LPC run id>": "lpc-0001", "<practice or real>": "real",
         "<first 8+ characters of the run id>": "run-0001", "<what you checked, in your own words>": "deck matches it",
-        "<NEW id>": "PLATE-1", "<reconciled run id>": "run-0001", "<left or right>": "left", "<mm>": "1.5"}
+        "<NEW id>": "PLATE-1", "<reconciled run id>": "run-0001", "<left or right>": "left", "<mm>": "1.5", "<n>": "7"}
 
 
 def test_deck_sheet_commands_parse(main_plan, tmp_path, monkeypatch):
     """Round 2 PLAN-4: every command the sheet prints, its placeholders filled in, passes the real parser of its
     module (parse only: nothing runs), and step 2 names the runtime parameters as render_flex shows them in the App."""
     from flexbench import __main__ as cli
-    from flexbench import followup_report, followup_run
+    from flexbench import followup, followup_report, followup_run
 
     class Parsed(Exception):
         pass
@@ -359,7 +460,7 @@ def test_deck_sheet_commands_parse(main_plan, tmp_path, monkeypatch):
         raise Parsed(parse(self, args, namespace))
 
     monkeypatch.setattr(argparse.ArgumentParser, "parse_args", parsed)
-    mains = {"flexbench": cli.main, "flexbench.followup_run": followup_run.main,
+    mains = {"flexbench": cli.main, "flexbench.followup_run": followup_run.main, "flexbench.followup": followup.main,
              "flexbench.reader_packet": reader_packet.main, "flexbench.followup_report": followup_report.main}
 
     def check(cmd: str) -> tuple:
@@ -381,9 +482,10 @@ def test_deck_sheet_commands_parse(main_plan, tmp_path, monkeypatch):
         cmds = re.findall(r"python -m .+?(?= \(| lists | shows |$)", text, re.M)
         assert len(cmds) == text.count("python -m") == 14 and want in text
         got = dict(map(check, cmds))
+        reads = ("flexbench.followup", "fixture") if res["evidence"] == "fixture" else ("flexbench.reader_packet", None)
         assert set(got) == {*((run, c) for c in ("upload", "dispatch", "status", "reconcile", "pull")),
                             *((robot, c) for c in ("stop", "status", "watch", "runs")),
-                            ("flexbench.reader_packet", None), ("flexbench.followup_report", None)}
+                            reads, ("flexbench.followup_report", None)}
         stop, now = got[robot, "stop"], got[robot, "status"]
         assert (stop.run, stop.go, stop.host, now.host) == ("run-0001", True, "127.0.0.1", "127.0.0.1")
         real = check(next(c for c in cmds if " dispatch " in c) + " --expect-mount left --expect-lift-mm 1.5")[1]

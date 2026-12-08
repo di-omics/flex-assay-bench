@@ -18,13 +18,16 @@ Interface (spec 4.1; nothing else here is public):
   fixture_markers(obj) -> ["path=value", ...]; evidence_of(*objs) -> "fixture" | "measured"; labeled(line, ev)
     -> one line (its own line breaks become " / ")
   step_lock(sdir) -> bench.RunLock on sdir/run.lock (callers map bench.RunLocked to Refusal locked)
-  new_campaign(root, campaign) -> the line that starts a new campaign folder from this one's main records
+  new_campaign(root, campaign) -> the line that starts a new campaign folder from this one's main records;
+    unbuildable(root, campaign) -> why the decision builds no follow-up and the way on, or None
+  run_params(doc) -> a pulled run log's runtime parameters; main_values(params) -> the main run's App values as the
+    sheet and upload print them, or None
   journal_append(sdir, event, **fields) -> row (seq = line number; ValueError for an unknown event);
     journal_read(sdir) -> (rows, n_unreadable): a line is a row only as journal_append writes it (a JSON object,
     schema SCHEMAS["journal"], seq an int equal to its line number, counting every line, at a non-empty str, a
-    known event); journal_state(rows) -> {frozen, upload, open, runs, known_runs, spent, spent_by, pulled, run}:
-    run is the reconciled row pull and the report read (the started real run that spent the decision, else the
-    newest started run, else the newest run)
+    known event); journal_state(rows) -> {frozen, upload, open, runs, known_runs, spent, spent_by, pulled, started,
+    run}: started are the reconciled rows of started runs (an adopted run is one); run is the reconciled row pull and
+    the report read (the started real run that spent the decision, else the newest started run, else the newest run)
 """
 from __future__ import annotations
 
@@ -76,6 +79,8 @@ def _read(path: pathlib.Path) -> bytes:
         return path.read_bytes()
     except (FileNotFoundError, NotADirectoryError):
         raise Refusal("missing", f"{path} is missing. {_NS}") from None
+    except OSError as e:            # a folder, no permission: not a file this tool can read
+        raise Refusal("missing", f"{path} cannot be read as a file ({e.strerror or e}). {_NS}") from None
 
 
 def sha256_file(path) -> str:
@@ -260,6 +265,34 @@ def new_campaign(root, campaign: dict) -> str:
             + ", then decide, prepare and check with --dir <new folder>")
 
 
+def run_params(doc: dict) -> dict:
+    """A pulled run log's runtime parameters: {variableName: value, or the default when no value is given}."""
+    return {p.get("variableName"): p.get("value", p.get("default"))
+            for p in (doc.get("data") or {}).get("runTimeParameters") or [] if isinstance(p, dict)}
+
+
+def main_values(params: dict) -> str | None:
+    """The main run's App values as the deck sheet and upload print them (round 4 OP4-8); None without a mount."""
+    if "mount" not in params:
+        return None
+    return (f"Pipette mount {params['mount']}, Skip pauses off, Raise heights {float(params.get('lift_mm') or 0.0):g} "
+            "mm (from the main run log)")
+
+
+def unbuildable(root, campaign: dict) -> str | None:
+    """Why this campaign's decision builds no follow-up (step-01/decision.json buildable false) and the way on; None
+    when it builds one or no readable decision.json is there (OP4-4)."""
+    try:
+        rec = read_json(pathlib.Path(root) / "step-01" / "decision.json")
+    except Refusal:
+        return None
+    why = rec.get("refusal") if isinstance(rec.get("refusal"), dict) else {}
+    msg = str(why.get("msg") or "").removesuffix(f" {_NS}").rstrip(".")
+    return None if rec.get("buildable") is not False else (
+        f"this campaign's decision builds no follow-up ({why.get('code')}: {msg}); a new campaign with the same policy "
+        f"decides the same, so for another decision {new_campaign(root, campaign)}, with decide --policy naive there")
+
+
 def _journal_row(raw: bytes, n: int) -> dict | None:
     """Line n (1-based) as a row only if journal_append could have written it there; else None."""
     try:
@@ -319,9 +352,9 @@ def journal_state(rows: list[dict]) -> dict:
     uploads = [r for r in by["upload_returned"] if r.get("rc") == 0 and r.get("verified") is True]
     opened = [r for r in by["start_sent"] if r.get("dispatch_id") not in closed]
     runs = [r for r in by["reconciled"] if r.get("run_id")]
-    spent_by = next((r for r in runs if r.get("started_at") and r.get("mode") == "real"), None)
-    started = [r for r in runs if r.get("started_at")]
+    started = [r for r in runs if r.get("started_at") or r.get("adopted") is True]     # adopt records started runs
+    spent_by = next((r for r in started if r.get("mode") == "real"), None)
     return {"frozen": bool(by["upload_sent"]), "upload": uploads[-1] if uploads else None,
             "open": opened[-1] if opened else None, "runs": runs, "known_runs": {r["run_id"] for r in runs},
-            "spent": spent_by is not None, "spent_by": spent_by, "pulled": by["pulled"],
+            "spent": spent_by is not None, "spent_by": spent_by, "pulled": by["pulled"], "started": started,
             "run": spent_by or (started[-1] if started else runs[-1] if runs else None)}
