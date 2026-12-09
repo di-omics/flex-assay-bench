@@ -137,7 +137,7 @@ def test_fixture_labels(tmp_path):
     assert not pathlib.Path(fx["csv"]).read_text().startswith("#")
     man = fio.read_json(fx["manifest"])
     assert man["csv"] == {"file": pathlib.Path(fx["csv"]).name, "sha256": fio.sha256_file(fx["csv"])}
-    assert man["faults"] == [{"type": "missed_transfer", "group": "g023", "transfer": 0, "channel": 0, "well": "A10"}]
+    assert man["faults"] == [{"type": "missed_transfer", "group": "g024", "transfer": 0, "channel": 0, "well": "A10"}]
     assert (man["seed"], man["cells_scale"], man["simulated_pharmacology"]) == (7, 1.0,
                                                                                 {"carbachol": fu.SIM_PHARMACOLOGY})
     assert hidden_keys(man) == [] and man["plan"]["sha256"] == fio.sha256_file(plan)

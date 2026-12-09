@@ -52,6 +52,20 @@ KITS = {
         "standard_curve_ic50_nM": 100.0,   # manual p5, PHERAstar Plus, 1 h RT
         "standard_curve_sb": 20.0,         # manual p5
         "buffer": "Stimulation Buffer 2, diluted 5X to 1X with distilled water (manual p3)",
+        "buffer_label": "Stimulation Buffer 2 (1X)",
+        "buffer_recipe": "1 volume Stimulation Buffer 2 (5X) + 4 volumes distilled water (manual p3)",
+        "detect_cover": "lid",      # manual p5: put the lid on, 1 h at room temperature, remove the lid and read
+        "detection_recipe": "each in its own vial: 1 volume reconstituted reagent + 5 volumes Lysis & Detection "
+                            "Buffer 5 (1,000-test kit, 6X stocks), or + 19 volumes Lysis & Detection Buffer 6 "
+                            "(20,000 and 100,000-test kits, 20X stocks) (manual p3)",
+        "detection_stability": "working solutions keep up to 6 days at 2-8 C (manual p2)",
+        "cryptate_filter": "filter a cryptate working solution made from frozen stock before use (manual p2)",
+        # manual p3: Std7 = 50 uL reconstituted standard + 950 uL buffer; each next standard 50 uL of the one before
+        # + 150 uL buffer; Std0 150 uL buffer
+        "standards_recipe": {"top": "50 uL reconstituted IP1 standard + 950 uL", "top_uL": 1000.0, "take_uL": 50.0,
+                             "buffer_uL": 150.0, "std0_uL": 150.0, "page": "manual p3"},
+        "plate_96": "the kit is sized for 384-well low volume or HTRF 96-well low volume plates at 20 uL; other "
+                    "formats need the cell density re-optimized for the well area (manual p6)",
         "not_in_manual": [
             "cells per well (manual: optimize so basal and stimulated IP1 sit between IC10 and IC90)",
             "stimulation time inside 30 min to 2 h",
@@ -92,6 +106,22 @@ KITS = {
         "standard_curve_ic50_nM": 5.6,
         "standard_curve_sb": 15.0,
         "buffer": "Stimulation Buffer 1 (1X) + IBMX 0.5 mM, made just before use (manual p2-p3)",
+        "buffer_label": "Stimulation Buffer 1 + IBMX 0.5 mM",
+        "buffer_recipe": "1 volume Stimulation Buffer 1 (5X) + 4 volumes distilled water (manual p3); then 1 uL IBMX "
+                         "500 mM (in DMSO) per mL, just before use (manual p2-p3: 40 uL + 39,960 uL)",
+        "ibmx_mM": 0.5,
+        "ibmx_dmso_pct": 0.1,       # the 500 mM stock is in 100% DMSO: 1 uL per mL
+        "detect_cover": "seal",     # manual p6 steps 8-9: seal, 1 h at room temperature, remove the seal and read
+        "detection_recipe": "each conjugate in its own vial: 1 volume reconstituted reagent + 4 volumes Lysis & "
+                            "Detection Buffer 1 (1,000-test kit, 5X stocks), or + 19 volumes Lysis & Detection "
+                            "Buffer 2 (20,000 and 100,000-test kits, 20X stocks) (manual p2-p3)",
+        "detection_stability": "working solutions: 2-8 C, use within 24 h, do not freeze (manual p2)",
+        "cryptate_filter": "filter a cryptate working solution made from frozen stock before use (manual p2)",
+        # manual p4: Std7 = the reconstituted standard; each next standard 20 uL of the one before + 60 uL buffer
+        "standards_recipe": {"top": "the reconstituted cAMP standard (volume on the vial label)", "top_uL": None,
+                             "take_uL": 20.0, "buffer_uL": 60.0, "std0_uL": 60.0, "page": "manual p4"},
+        "plate_96": "the manual's 96 format is the half-area well at 100 uL (manual p7); cell density depends on "
+                    "the well",
         "not_in_manual": [
             "stimulation time (manual: appropriate time)",
             "cells per well (manual: optimize to IC10-IC90)",
@@ -131,6 +161,25 @@ KITS = {
         "standard_curve_ic50_nM": 3.0,
         "standard_curve_sb": 31.0,
         "buffer": "Stimulation Buffer 1 (1X) + IBMX 0.5 mM",
+        "buffer_label": "Stimulation Buffer 1 + IBMX 0.5 mM",
+        "buffer_recipe": "1 volume Stimulation Buffer 1 (5X) + 4 volumes distilled water (manual p3); then 1 uL IBMX "
+                         "500 mM (in DMSO) per mL, just before use (manual p2-p3: 40 uL + 39,960 uL)",
+        "ibmx_mM": 0.5,
+        "ibmx_dmso_pct": 0.1,
+        # manual p3: 10 mM stock in DMSO; dilute 1/5 in DMSO first (no precipitate), then into the stimulation
+        # buffer at the strength wanted, just before use (p2). The final concentration is the user's to optimize.
+        "forskolin": {"stock_mM": 10.0, "predilution_mM": 2.0,
+                      "recipe": "predilute the 10 mM stock 1/5 in DMSO (2 mM: 40 uL + 160 uL DMSO), then dilute "
+                                "that into the stimulation buffer with IBMX, just before use (manual p2-p3)"},
+        "detect_cover": "seal",     # manual p6 steps 8-9
+        "detection_recipe": "each conjugate in its own vial: 1 volume reconstituted reagent + 4 volumes Lysis & "
+                            "Detection Buffer 8 (1,000-test kit, 5X stocks), or + 19 volumes (20,000 and "
+                            "100,000-test kits, 20X stocks) (manual p2-p3)",
+        "detection_stability": "working solutions: 2-8 C, use within 24 h, do not freeze (manual p2)",
+        "standards_recipe": {"top": "the reconstituted cAMP standard (volume on the vial label)", "top_uL": None,
+                             "take_uL": 20.0, "buffer_uL": 60.0, "std0_uL": 60.0, "page": "manual p4"},
+        "plate_96": "the manual's 96 format is the half-area well at 100 uL (manual p7); cell density depends on "
+                    "the well",
         "not_in_manual": [
             "forskolin final concentration (manual: prepare just before use; optimize)",
             "both 37 C incubation times",
@@ -161,6 +210,15 @@ KITS = {
         "compound_minutes": 90,
         "detect_minutes": 60,
         "no_mix_after_detection": True,
+        "cp_reagent_uL": 20000.0,        # 100-datapoint kit: 1 x 20.0 mL Cell Plating Reagent (contents, p7)
+        "cell_suspension_uL": 12100.0,   # 0.1 mL vial + 0.5 mL + 11.5 mL CP reagent (p9)
+        "cell_thaw": "thaw the cell vial at 37 C until a small ice crystal is left, add 0.5 mL pre-warmed CP "
+                     "reagent, pipette gently, then transfer it at once into 11.5 mL pre-warmed CP reagent (p9)",
+        "detection_recipe": "19 parts Cell Assay Buffer + 5 parts Substrate Reagent 1 + 1 part Substrate Reagent 2 "
+                            "(p22)",
+        "detection_parts": [19, 5, 1],
+        "detection_stability": "the working solution is stable up to 8 h at room temperature (p22)",
+        "detect_cover": "lid",           # not in the manual: the plate keeps its own lid
         "not_in_manual": [
             "cells per well (the vial gives one 96-well plate at 100 uL per well)",
             "signal-to-background",

@@ -17,6 +17,12 @@ Layout (96-well format, 8-channel pipette, 1 column per stroke):
 - 384-well format: dilution column c goes to assay column c twice (row offsets
   0 and 1), so each series has 2 technical wells. Columns 13-14 = standards,
   column 12 = negative control, column 15 (offset 0) = standard negative control.
+
+Two rule sets. Assay plans follow the bench rules (plan["ready"]): dead volumes and heights come from the
+maker's well shape (labware.WELL_SHAPE), sized so that Raise heights up to the plan's largest value never draws
+air; push-out only where the tip ends above the liquid; pauses name every off-deck step; cells and detection
+reagents go in at pauses. The dye plans, and assay plans built with Config(legacy=True) (the diagnosis
+benchmark's cases), keep the earlier rules exactly.
 """
 from __future__ import annotations
 
@@ -37,6 +43,19 @@ ABOVE_LIQUID_MM = 0.8     # shared tips stay this far above the post-dispense li
 WASTE_Z = 10.0            # dispense waste high in the trough: no contact
 MIN_DILUENT_UL = 60.0     # the beta-arrestin manual's 60 uL per tube; also good for mixing
 STOCK_UL_TARGET = {"p1000": 10.0, "p50": 2.0}
+
+# bench rules (assay plans)
+OVER_TIP_MM = 0.5         # liquid kept over the tip at a well's last draw and at the lowest point of every mix
+LIFT_STEP_MM = 0.5        # Raise heights is offered from 0 up to the plan's largest value in these steps
+LIFT_MAX_MM = 0.5         # HTRF plans: the loads cover Raise heights up to this (beta-arrestin: 0, see build)
+CELL_MIX_EVERY = 2        # the cells trough is resuspended before every 2nd stroke
+CELL_MIX_MIN_UL = {"p1000": 50.0, "p50": 20.0}    # the last resuspension still moves this much per channel
+_NEW_FIELDS = ("cells_per_well", "max_lift_mm", "legacy")
+# where the stimulation time in a pause comes from
+STIM_SOURCE = {"ip1": "manual p5: 30 min to 2 h, to optimize",
+               "camp_gs": "manual p6: the appropriate time; 30 min is a starting point",
+               "camp_gi": "manual p6 step 3: the appropriate time; 30 min is a starting point",
+               "barr": "kit p10"}
 
 
 @dataclass
@@ -63,6 +82,9 @@ class Config:
     dye_layout: str = "plate"      # dye run: "plate" = dilute in the 96-well plate itself (12-well
                                    # reservoir + 96-well plates only); "deep_well" = dilute in a 2 mL
                                    # deep-well plate, then stamp 100 uL into the read plate
+    cells_per_well: float | None = None  # operator input (the manuals: optimize it); recorded in the plan
+    max_lift_mm: float | None = None     # largest Raise heights the loads cover; None: 0.5 HTRF, 0 beta-arrestin
+    legacy: bool = False                 # the earlier rules: the diagnosis benchmark's cases (dye plans always)
 
 
 def default_compounds(assay: str) -> list:
@@ -83,9 +105,35 @@ def _ceil5(x: float) -> float:
     return float(math.ceil(x / 5.0) * 5.0)
 
 
+def _floor(x: float, step: float) -> float:
+    return float(math.floor(x / step + 1e-9) * step)
+
+
+def ceil50(x: float) -> float:
+    """A trough load: up to the next 50 uL."""
+    return float(math.ceil(x / 50.0 - 1e-9) * 50.0)
+
+
 def _push_out(vol: float) -> float:
     """About 10 percent of the volume (Di's blowout rule), at least 0.5, at most 5 uL."""
     return round(min(5.0, max(0.5, 0.1 * vol)), 2)
+
+
+def lift_max_mm(cfg: Config) -> float:
+    """The largest Raise heights an assay plan's loads cover: 0.5 mm for HTRF; 0 for beta-arrestin, whose kit
+    (20 mL of CP reagent) and 60 uL dilution steps leave no room for the dead volumes a lift needs."""
+    x = cfg.max_lift_mm if cfg.max_lift_mm is not None else (0.0 if cfg.assay == "barr" else LIFT_MAX_MM)
+    if x < 0 or abs(x / LIFT_STEP_MM - round(x / LIFT_STEP_MM)) > 1e-9:
+        raise ValueError(f"max_lift_mm {x}: 0 or more, in {LIFT_STEP_MM} mm steps")
+    return float(x)
+
+
+def dead_volumes(lift_mm: float) -> dict:
+    """What each source keeps so that 0.5 mm of liquid stays over a tip at ASP_Z + lift_mm (the maker's well shape),
+    never less than the earlier estimates."""
+    floor = {"res12": DEAD_RES_UL, "deep96": DEAD_DEEP_UL, "pcr96": DEAD_PCR_UL}
+    return {lw: max(f, math.ceil(L.inner_volume_ul(lw, ASP_Z + lift_mm + OVER_TIP_MM) * 10 - 1e-6) / 10)
+            for lw, f in floor.items()}
 
 
 class OpBuilder:
@@ -146,10 +194,13 @@ class OpBuilder:
         return g
 
     def pause(self, step: str, text: str, minutes: float | None = None, where: str = "",
-              day: int = 1) -> None:
+              day: int = 1, fill: list | None = None) -> None:
         self.n += 1
-        self.ops.append({"op": "pause", "id": f"p{self.n:03d}", "step": step, "day": day,
-                         "text": text, "minutes": minutes, "where": where})
+        op = {"op": "pause", "id": f"p{self.n:03d}", "step": step, "day": day,
+              "text": text, "minutes": minutes, "where": where}
+        if fill:
+            op["fill"] = fill          # troughs filled at this pause: finalize adds their loads to the text
+        self.ops.append(op)
 
 
 def xfer(src, dst, vol, asp_z=ASP_Z, disp_z=DISP_Z_CONTACT, flow=None, mix_before=None,
@@ -161,6 +212,55 @@ def xfer(src, dst, vol, asp_z=ASP_Z, disp_z=DISP_Z_CONTACT, flow=None, mix_befor
             "push_out": _push_out(vol), "note": note}
 
 
+def _up(mm: float) -> float:
+    """A height rounded up to 0.01 mm, so a height plus a margin keeps the whole margin."""
+    return math.ceil(mm * 100 - 1e-6) / 100
+
+
+def _heights_and_push_outs(ops: list[dict]) -> None:
+    """Bench rules on the maker's well shape, in plan order: a tip that goes back to a shared source ends each
+    dispense into a filled well ABOVE_LIQUID_MM above the liquid it leaves; push-out only where the tip ends above
+    the liquid, so a dispense that ends in the liquid blows no air into cells, standards or dilutions."""
+    vol: dict = {}
+    for op in ops:
+        if op["op"] != "group":
+            continue
+        for i, tr in enumerate(op["transfers"]):
+            s, d = tr["src"], tr["dst"]
+            sk = (s["lw"], L.target_well(s["lw"], s["col"], s["off"]))
+            dk = (d["lw"], L.target_well(d["lw"], d["col"], d["off"]))
+            vol[sk] = vol.get(sk, 0.0) - tr["vol"]
+            before = vol.get(dk, 0.0)
+            vol[dk] = before + tr["vol"]
+            if d["lw"] == "res12":
+                continue
+            h = L.inner_height_mm(d["lw"], vol[dk])
+            if i < len(op["transfers"]) - 1 and before > 0:
+                tr["disp_z"] = max(tr["disp_z"], _up(h + ABOVE_LIQUID_MM))
+            tr["push_out"] = _push_out(tr["vol"]) if tr["disp_z"] > h else 0.0
+
+
+def _cell_mixes(n_strokes: int, stroke_uL: float, planned: float, min_mix: float, dead: float,
+                floor_load: float = 0.0) -> tuple[float, list]:
+    """The cells trough load and the resuspension before each stroke: before every CELL_MIX_EVERY-th stroke, as much
+    as planned, but never so much that the trough drops under its dead volume at the bottom of the mix; the load
+    keeps the last mix at min_mix or more per channel."""
+    at = list(range(0, n_strokes, CELL_MIX_EVERY))
+    load = max(ceil50(n_strokes * stroke_uL + dead), ceil50(dead + 8 * min_mix + at[-1] * stroke_uL), floor_load)
+    mixes = [None] * n_strokes
+    for i in at:
+        mixes[i] = [2, min(planned, _floor((load - i * stroke_uL - dead) / 8, 10.0))]
+    return load, mixes
+
+
+def _density(cfg: Config, cells_uL: float, buffer: str) -> str:
+    n = cfg.cells_per_well
+    if n is None:
+        return (f"Add the cells now, in {buffer}, at the density you chose (cells per well is an operator input: "
+                "the manual says to optimize it).")
+    return f"Add the cells now: {n:g} cells per well, that is {round(n / cells_uL * 1000)} cells per mL of {buffer}."
+
+
 # ----------------------------------------------------------------------------- planner
 
 def build(cfg: Config) -> dict:
@@ -168,6 +268,7 @@ def build(cfg: Config) -> dict:
     pip = L.PIPETTES[cfg.pipette]
     assay = cfg.assay
     htrf = assay in ("ip1", "camp_gs", "camp_gi")
+    ready = assay != "dye" and not cfg.legacy
     if not cfg.compounds:
         cfg.compounds = default_compounds(assay)
     if assay == "barr" and cfg.fmt != "96":
@@ -178,6 +279,10 @@ def build(cfg: Config) -> dict:
         # 3 uL (IP-One) and 1 uL (Gi forskolin) are below the 1000 uL pipette's 5 uL minimum
         pass  # reported by the pipette-range check below rather than refused here
     fold = 2.0 if assay == "dye" and cfg.fold == 3.0 else cfg.fold
+    # liquid heights: the maker's well shape for assay plans, the flat estimate for the earlier rules
+    hz = (lambda lw, ul: _up(L.inner_height_mm(lw, ul))) if ready else L.liquid_height_mm
+    lift = lift_max_mm(cfg) if ready else 0.0
+    dead = dead_volumes(lift) if ready else {"res12": DEAD_RES_UL, "deep96": DEAD_DEEP_UL, "pcr96": DEAD_PCR_UL}
 
     # -- compounds per dilution row: rows A-D series 1, rows E-H series 2
     comps = list(cfg.compounds)[:4]
@@ -224,7 +329,7 @@ def build(cfg: Config) -> dict:
         T = round(D / (fold - 1.0), 3)
     else:
         add_vol = v["stamp"] if assay == "dye" else v["compound"]
-        needed = wells_per_dil * add_vol + DEAD_DEEP_UL
+        needed = wells_per_dil * add_vol + dead["deep96"]
         D = max(MIN_DILUENT_UL, _ceil5(needed))
         T = round(D / (fold - 1.0), 3)
 
@@ -242,7 +347,7 @@ def build(cfg: Config) -> dict:
         p_work = cfg.final_dmso_pct / 100.0 * factor      # DMSO fraction in working solutions
         v_stock = STOCK_UL_TARGET[cfg.pipette]
         V_prep = round(v_stock / p_work, 3)
-        while V_prep < D + T + DEAD_DEEP_UL:
+        while V_prep < D + T + dead["deep96"]:
             v_stock += 1.0
             V_prep = round(v_stock / p_work, 3)
     v_buffer = round(V_prep - v_stock, 3)
@@ -281,17 +386,34 @@ def build(cfg: Config) -> dict:
     RES = {"buffer": 1, "diluent": 2, "cells": 3, "acceptor": 4, "donor": 5, "ldb": 6,
            "forskolin": 7, "detection": 4, "water": 1, "dye": 3, "waste": 12}
     day2 = 2 if assay == "barr" else 1
+    min_load: dict[str, float] = {}
 
     # ---------------------------------------------------------------- day 1 (barr): plate cells
     if assay == "barr":
+        if ready:
+            load, mixes = _cell_mixes(12, 8 * v["cells"], 150.0, CELL_MIX_MIN_UL["p1000"], dead["res12"],
+                                      k["cell_suspension_uL"])
+            min_load["A3"] = load
+            ob.pause("add_cells", f"Add the cells now: {k['cell_thaw']}. Pour the whole suspension (about "
+                     f"{load / 1000:g} mL) into reservoir A3 (slot {L.DECK['reservoir']}) and resume at once; "
+                     "cells settle, so the robot mixes the trough before every second stroke.", None, "deck", day=1,
+                     fill=["A3"])
+        else:
+            mixes = [[2, 150.0] if i % 4 == 0 else None for i in range(12)]
         tr = [xfer(("res12", RES["cells"]), (plate_lw, c), v["cells"], flow="cells",
-                   mix_before=[2, 150.0] if i % 4 == 0 else None,
+                   mix_before=mixes[i],
                    note="empty well, so one tip set is fine") for i, c in enumerate(range(1, 13))]
         ob.group("plate_cells", tr, tips="t200", day=1,
                  note="kit p9: 100 uL eXpress cells per well")
-        ob.pause("plate_cells", f"Lid the plate. Incubate {cfg.plating_hours:g} h at 37 C, 5% CO2 "
-                 "(kit p9: 24 or 48 h, per the cell-line datasheet). Then run day 2.",
-                 cfg.plating_hours * 60, "37 C, 5% CO2 incubator", day=1)
+        if ready:
+            ob.pause("plate_cells", f"Take the plate off B2, put its lid on and incubate it {cfg.plating_hours:g} h "
+                     "at 37 C, 5% CO2 (kit p9: 24 or 48 h, per the cell-line datasheet). Resume to end this run; "
+                     "run the day-2 file after the incubation.", cfg.plating_hours * 60, "37 C, 5% CO2 incubator",
+                     day=1)
+        else:
+            ob.pause("plate_cells", f"Lid the plate. Incubate {cfg.plating_hours:g} h at 37 C, 5% CO2 "
+                     "(kit p9: 24 or 48 h, per the cell-line datasheet). Then run day 2.",
+                     cfg.plating_hours * 60, "37 C, 5% CO2 incubator", day=1)
 
     if dye_in_plate:
         # ------------------------------------------------------------ dye, diluted in the 96-well plate itself
@@ -327,9 +449,15 @@ def build(cfg: Config) -> dict:
                        else "stock first, into the empty top well"))
         buf_src = RES["water"] if assay == "dye" else RES["buffer"]
         mixv = min(0.6 * V_prep, 800.0)
+        prep_mix = [8, round(mixv, 1)]
+        if ready:
+            # the top well, which every dose comes from, turns over at least 3 times, and keeps its dead volume
+            cap = L.TIPS[ob._tip_for(v_buffer, mixv)]["max_ul"] * 0.9
+            mv = round(min(mixv, cap, V_prep - dead["deep96"]), 1)
+            prep_mix = [max(8, math.ceil(3 * V_prep / mv - 1e-9)), mv]
         ob.group("compound_prep", [xfer(("res12", buf_src), ("deep96", top_col), v_buffer,
-                                        disp_z=L.liquid_height_mm("deep96", V_prep) + ABOVE_LIQUID_MM,
-                                        mix_after=[8, round(mixv, 1)],
+                                        disp_z=hz("deep96", V_prep) + ABOVE_LIQUID_MM,
+                                        mix_after=prep_mix,
                                         note="buffer onto the stock, then mix")], day=day2,
                  note=("water onto the dye stock, then mix: half the stock's strength" if assay == "dye"
                        else "buffer onto the stock, then mix"))
@@ -346,10 +474,14 @@ def build(cfg: Config) -> dict:
         last_dest = 2 if vehicle_col else 1
         for c in range(top_col, last_dest, -1):
             mv = round(min(0.75 * (D + T), 180.0 if cfg.pipette == "p1000" else 45.0), 1)
+            cycles = 5
+            if ready:   # the mix leaves the well's dead volume under the tip
+                mv = _floor(min(mv, D + T - dead["deep96"]), 5.0)
+                cycles = max(5, math.ceil(2.5 * (D + T) / mv - 1e-9))
             ob.group("serial_dilution",
                      [xfer(("deep96", c), ("deep96", c - 1), T,
-                           disp_z=L.liquid_height_mm("deep96", D) * 0.5 + 0.5,
-                           mix_after=[5, mv], note=f"{fold:g}-fold step, fresh tips (kit: clean tip each step)")],
+                           disp_z=hz("deep96", D) * 0.5 + 0.5,
+                           mix_after=[cycles, mv], note=f"{fold:g}-fold step, fresh tips (kit: clean tip each step)")],
                      day=day2, note=f"column {c} -> {c - 1}")
 
     # ---------------------------------------------------------------- assay plate
@@ -359,6 +491,7 @@ def build(cfg: Config) -> dict:
     def assay_targets(col):
         return [(plate_lw, col, 0)] + ([(plate_lw, col, 1)] if cfg.fmt == "384" else [])
 
+    std_recipe_need = None
     if assay == "dye":
         if not dye_in_plate:
             tr = [xfer(("res12", RES["water"]), ("plate96", 12), v["stamp"], disp_z=DISP_Z_CONTACT,
@@ -379,14 +512,30 @@ def build(cfg: Config) -> dict:
         cell_cols = list(range(1, 13)) if not htrf else list(range(1, 13))
         if htrf:
             # cells into every assay column (dose + negative control)
+            n_str = len(cell_cols) * len(assay_targets(1))
+            planned = 150.0 if cfg.pipette == "p1000" else 40.0
+            if ready:
+                load, mixes = _cell_mixes(n_str, 8 * v["cells"], planned, CELL_MIX_MIN_UL[cfg.pipette],
+                                          dead["res12"])
+                min_load["A3"] = load
+                ob.pause("add_cells", f"{_density(cfg, v['cells'], k['buffer_label'])} Resuspend them gently and pour "
+                         f"{load:g} uL into reservoir A3 (slot {L.DECK['reservoir']}). Resume at once: cells settle, "
+                         "so the robot mixes the trough before every second stroke.", None, "deck", day=day2,
+                         fill=["A3"])
+            else:
+                mixes = [[2, planned] if i % 4 == 0 else None for i in range(n_str)]
             tr = []
             for i, c in enumerate(cell_cols):
                 for tgt in assay_targets(c):
                     tr.append(xfer(("res12", RES["cells"]), tgt, v["cells"], flow="cells",
-                                   mix_before=[2, 150.0 if cfg.pipette == "p1000" else 40.0]
-                                   if len(tr) % 4 == 0 else None, note="empty well"))
+                                   mix_before=mixes[len(tr)], note="empty well"))
             ob.group("cells", tr, tips="t200" if cfg.pipette == "p1000" else "t50", day=day2,
-                     note="resuspend the trough every 4 strokes; cells settle")
+                     note=("resuspend the trough every 2 strokes; cells settle" if ready
+                           else "resuspend the trough every 4 strokes; cells settle"))
+        elif ready:     # barr day 2: the plated cells come from the incubator only now
+            ob.pause("bring_plate", "Bring the cell plate now: take it from the incubator, take its lid off and put "
+                     f"it in B2 with A1 at the back left, in place of the empty plate used for Labware Position "
+                     "Check. Then resume.", None, "deck", day=day2)
         # compound: dilution col c -> assay col c, fresh tips per column
         for c in dose_cols:
             tgts = assay_targets(c)
@@ -398,19 +547,19 @@ def build(cfg: Config) -> dict:
                 else:
                     after = v["cells"] + v["compound"]
                     z = (DISP_Z_CONTACT if j == 0 and cfg.fmt == "96"
-                         else L.liquid_height_mm(plate_lw, after) + ABOVE_LIQUID_MM)
+                         else hz(plate_lw, after) + ABOVE_LIQUID_MM)
                     note = "fresh tips per column"
                 tr.append(xfer(("deep96", c), tgt, v["compound"], disp_z=z, note=note))
             ob.group("compound", tr, day=day2, note=f"{factor:g}X working solution")
         if htrf:
             ob.group("compound", [xfer(("res12", RES["diluent"]), tgt, v["compound"],
-                                       disp_z=L.liquid_height_mm(plate_lw, v["cells"] + v["compound"]) + ABOVE_LIQUID_MM,
+                                       disp_z=hz(plate_lw, v["cells"] + v["compound"]) + ABOVE_LIQUID_MM,
                                        note="matched vehicle for the negative control")
                                   for tgt in assay_targets(neg_col)], day=day2,
                      note="matched vehicle into the negative-control wells")
 
         # standards (HTRF)
-        std_lw, std_cols = None, []
+        std_lw, std_targets, stdneg_targets, tot = None, [], [], 0.0
         if htrf:
             std_v = k["standard_well_uL_384"] * scale
             std_buf = k.get("standard_buffer_uL_384", 0.0) * scale
@@ -422,52 +571,94 @@ def build(cfg: Config) -> dict:
                 std_lw = plate_lw
                 std_targets = [(plate_lw, c, o) for c in (13, 14) for o in (0, 1)]
                 stdneg_targets = [(plate_lw, 15, 0)]
+            tot = std_v + std_buf
+            std_recipe_need = len(std_targets) * std_v
+
+        def standards():
             ob.group("standards", [xfer(("deep96", 12), t, std_v,
                                         disp_z=DISP_Z_CONTACT if cfg.fmt == "96" else ASP_Z + 0.5,
                                         note="empty wells")
                                    for t in std_targets], day=day2,
                      note="Std0..Std7 down rows A-H, made by hand from the kit's standard dilution")
-            tot = std_v
             ob.group("standards", [xfer(("res12", RES["buffer"]), t, std_v + std_buf,
                                         disp_z=DISP_Z_CONTACT, note="standard negative control")
                                    for t in stdneg_targets], day=day2,
                      note="buffer only: the standard curve's negative control")
             if std_buf:
                 ob.group("standards", [xfer(("res12", RES["buffer"]), t, std_buf,
-                                            disp_z=L.liquid_height_mm(plate_lw if cfg.fmt == "384" else "plate96", std_v + std_buf) + ABOVE_LIQUID_MM,
+                                            disp_z=hz(plate_lw if cfg.fmt == "384" else "plate96", std_v + std_buf) + ABOVE_LIQUID_MM,
                                             note="kit: 5 uL stimulation buffer on each standard")
                                        for t in std_targets], day=day2,
                          note=f"{std_buf:g} uL stimulation buffer on each standard (kit step)")
-            tot = std_v + std_buf
+
+        if htrf and not ready:
+            standards()
 
         # incubate with compound
         stim = cfg.stim_minutes or k.get("stim_minutes_default") or k.get("compound_minutes")
         where = "37 C"
-        ob.pause("stimulate", f"Seal the assay plate, incubate {stim:g} min at {where} "
-                 f"({k.get('stim_minutes_range', 'kit: 90 min at 37 C')}). Return it to {L.DECK['assay']} "
-                 "in the same orientation, then resume.", stim, where, day=day2)
+        if not ready:
+            ob.pause("stimulate", f"Seal the assay plate, incubate {stim:g} min at {where} "
+                     f"({k.get('stim_minutes_range', 'kit: 90 min at 37 C')}). Return it to {L.DECK['assay']} "
+                     "in the same orientation, then resume.", stim, where, day=day2)
+        elif htrf:
+            meanwhile = ("Meanwhile make the forskolin working solution (just before use, manual p2) and fill "
+                         "{loads}. " if assay == "camp_gi" else "")
+            ob.pause("stimulate", f"Seal the assay plate, take it off {L.DECK['assay']} and incubate it {stim:g} min "
+                     f"at 37 C ({STIM_SOURCE[assay]}). {meanwhile}Then remove the seal, put the plate back in "
+                     f"{L.DECK['assay']} with A1 at the back left, and resume.", stim, where, day=day2,
+                     fill=["A7"] if assay == "camp_gi" else None)
+        else:
+            ob.pause("stimulate", f"Take the assay plate off {L.DECK['assay']}, put its lid on and incubate it "
+                     f"{stim:g} min at 37 C ({STIM_SOURCE[assay]}). Then take the lid off, put the plate back in "
+                     f"{L.DECK['assay']} with A1 at the back left, and resume.", stim, where, day=day2)
 
         def reagent_add(step, res_key, vol, cols_targets, note):
             # one tip set, dispense above the post-dispense liquid (carryover guard)
             tr = []
             for tgt, before in cols_targets:
-                z = L.liquid_height_mm(tgt[0] if tgt[0] != "plate96s" else "plate96", before + vol) + ABOVE_LIQUID_MM
+                z = hz(tgt[0] if tgt[0] != "plate96s" else "plate96", before + vol) + ABOVE_LIQUID_MM
                 tr.append(xfer(("res12", RES[res_key]), tgt, vol, disp_z=z, note=note))
             ob.group(step, tr, day=day2, note=note)
 
         if assay == "camp_gi":
             fsk = v["forskolin"]
             before = v["cells"] + v["compound"]
-            reagent_add("forskolin", "forskolin", fsk,
-                        [(t, before) for c in dose_cols for t in assay_targets(c)],
-                        "forskolin to dose wells (kit step 4)")
-            reagent_add("forskolin", "buffer", fsk, [(t, before) for t in assay_targets(neg_col)],
-                        "negative control gets buffer instead of forskolin")
+            if ready:   # a 1-5 uL drop goes into the well's liquid, so fresh tips for each set of wells
+                for c in dose_cols:
+                    for t in assay_targets(c):
+                        ob.group("forskolin", [xfer(("res12", RES["forskolin"]), t, fsk, disp_z=DISP_Z_CONTACT,
+                                                    note="into the liquid, fresh tips")], day=day2,
+                                 note="forskolin to dose wells (kit step 4), fresh tips")
+                for t in assay_targets(neg_col):
+                    ob.group("forskolin", [xfer(("res12", RES["buffer"]), t, fsk, disp_z=DISP_Z_CONTACT,
+                                                note="into the liquid, fresh tips")], day=day2,
+                             note="negative control gets buffer instead of forskolin, fresh tips")
+            else:
+                reagent_add("forskolin", "forskolin", fsk,
+                            [(t, before) for c in dose_cols for t in assay_targets(c)],
+                            "forskolin to dose wells (kit step 4)")
+                reagent_add("forskolin", "buffer", fsk, [(t, before) for t in assay_targets(neg_col)],
+                            "negative control gets buffer instead of forskolin")
             fsk_min = cfg.fsk_minutes or k["fsk_minutes_default"]
-            ob.pause("forskolin", f"Seal, incubate {fsk_min:g} min at 37 C (kit step 5), return, resume.",
-                     fsk_min, "37 C", day=day2)
+            if ready:
+                ob.pause("forskolin", f"Seal the assay plate, take it off {L.DECK['assay']} and incubate it "
+                         f"{fsk_min:g} min at 37 C (manual p6 step 5). Then remove the seal, put the plate back in "
+                         f"{L.DECK['assay']} with A1 at the back left, and resume.", fsk_min, "37 C", day=day2)
+            else:
+                ob.pause("forskolin", f"Seal, incubate {fsk_min:g} min at 37 C (kit step 5), return, resume.",
+                         fsk_min, "37 C", day=day2)
 
         if htrf:
+            if ready:   # detection reagents go in only now; the standards right before them
+                filt = f" {k['cryptate_filter'][0].upper()}{k['cryptate_filter'][1:]}." if k.get("cryptate_filter") else ""
+                ob.pause("add_detection", "Add the detection reagents now, each in its own trough of reservoir "
+                         f"{L.DECK['reservoir']}: {{loads}}. Recipe: {k['detection_recipe']}. Storage: "
+                         f"{k['detection_stability']}: keep them at 2-8 C until you pour them.{filt} Load the "
+                         f"standards now too: {{standards}} uL of each into column 12 of the dilution plate "
+                         f"({L.DECK['dilution']}), Std0 in A12 down to Std7 in H12. Then resume.",
+                         None, "deck", day=day2, fill=["A4", "A5", "A6"])
+                standards()
             before = sum(x for n, x in v.items() if n in ("cells", "compound", "forskolin"))
             std_before = tot
             dose_t = [(t, before) for c in dose_cols for t in assay_targets(c)]
@@ -488,14 +679,33 @@ def build(cfg: Config) -> dict:
                     reagent_add("detection", "donor", vol, bump(dose_t) + bump(neg_t) + bump(std_t) + bump(sneg_t),
                                 "donor cryptate to every well")
                 added += vol
-            ob.pause("detect", f"Lid or seal, {k['detect_minutes']} min at room temperature, then read "
-                     f"HTRF 665/620 ({k['readout']}).", k["detect_minutes"], "room temperature", day=day2)
+            if ready:
+                cover = k["detect_cover"]
+                both = " and the standards plate (B3)" if cfg.fmt == "96" else " (it holds the standards too)"
+                them = "them" if cfg.fmt == "96" else "it"
+                put = "Put the lid on" if cover == "lid" else "Seal"
+                off = "take the lid" if cover == "lid" else "remove the seal"
+                off += "s off" if (cover == "lid" and cfg.fmt == "96") else (" off" if cover == "lid" else
+                                                                             ("s" if cfg.fmt == "96" else ""))
+                ob.pause("detect", f"{put} the assay plate{both} and leave {them} {k['detect_minutes']} min at room "
+                         f"temperature ({'manual p5' if assay == 'ip1' else 'manual p6'}). Then {off} and read HTRF "
+                         "at 665 nm and 620 nm. Resume to end the run.", k["detect_minutes"], "room temperature",
+                         day=day2)
+            else:
+                ob.pause("detect", f"Lid or seal, {k['detect_minutes']} min at room temperature, then read "
+                         f"HTRF 665/620 ({k['readout']}).", k["detect_minutes"], "room temperature", day=day2)
         else:  # barr
             reagent_add("detection", "detection", v["detection"],
                         [(t, v["cells"] + v["compound"]) for c in range(1, 13) for t in assay_targets(c)],
                         "detection working solution; no mixing in the well (kit p22)")
-            ob.pause("detect", f"{k['detect_minutes']} min at room temperature, then read luminescence. "
-                     "Do not shake the plate (kit p22).", k["detect_minutes"], "room temperature", day=day2)
+            if ready:
+                ob.pause("detect", f"Put the lid on the assay plate without shaking it and leave it "
+                         f"{k['detect_minutes']} min at room temperature (kit p22: do not shake the plate or pipette "
+                         "up and down). Then take the lid off and read luminescence. Resume to end the run.",
+                         k["detect_minutes"], "room temperature", day=day2)
+            else:
+                ob.pause("detect", f"{k['detect_minutes']} min at room temperature, then read luminescence. "
+                         "Do not shake the plate (kit p22).", k["detect_minutes"], "room temperature", day=day2)
 
         # assay plate map
         for c in range(1, 13):
@@ -522,9 +732,15 @@ def build(cfg: Config) -> dict:
                     key = ("standards:" if lw_ == "plate96s" else "") + w
                     assay_map[key] = {"kind": "std_neg_control", "compound": "buffer"}
 
+    if ready:
+        _heights_and_push_outs(ob.ops)
+    config = {**asdict(cfg), "compounds": [asdict(c) for c in cfg.compounds]}
+    if not ready:
+        for key in _NEW_FIELDS:
+            config.pop(key)
     plan = {
         "schema": "flexbench.plan/1",
-        "config": {**asdict(cfg), "compounds": [asdict(c) for c in cfg.compounds]},
+        "config": config,
         "assay": assay, "fmt": cfg.fmt, "pipette": cfg.pipette,
         "kit": {kk: k[kk] for kk in ("kit", "manual", "url", "readout", "plate") if kk in k},
         "kit_not_in_manual": k.get("not_in_manual", []),
@@ -547,6 +763,47 @@ def build(cfg: Config) -> dict:
         "reservoir": {},   # filled by finalize()
         "ops": ob.ops,
     }
+    if ready:
+        plan["ready"] = _ready_facts(cfg, k, plan, lift, dead, min_load, std_recipe_need)
     from .checks import finalize
     finalize(plan)
     return plan
+
+
+def _ready_facts(cfg: Config, k: dict, plan: dict, lift: float, dead: dict, min_load: dict,
+                 std_need: float | None) -> dict:
+    """What the bench rules add to an assay plan: the Raise heights the loads cover, the dead volumes, the stand-ins,
+    the operator's open inputs."""
+    used = {tr[s]["lw"] for op in plan["ops"] if op["op"] == "group" for tr in op["transfers"] for s in ("src", "dst")}
+    what = dict(L.STAND_IN)
+    if cfg.assay == "barr":
+        what["plate96"] = ("the kit's 96-well tissue-culture plate on the Corning 360 uL flat definition (day 2: "
+                           "Labware Position Check on an empty plate of the same type)")
+    else:
+        what["plate96"] = (f"a white solid 96-well plate, full area, 100 uL per well ({k['plate_96']}), on the Corning "
+                           "360 uL flat definition")
+    stand_ins = [{"role": lw, "load_name": L.LABWARE[lw]["load_name"], "what": what[lw]}
+                 for lw in ("plate96", "plate384", "plate96s", "deep96") if lw in used]
+    inputs = []
+    if cfg.assay != "barr":
+        inputs.append({"name": "cells per well", "value": cfg.cells_per_well,
+                       "note": "the manual: optimize so basal and stimulated signals fall between the standard "
+                               "curve's IC10 and IC90" + (f"; {k['plate_96']}" if cfg.fmt == "96" else "")})
+        inputs.append({"name": "stimulation (min)", "value": cfg.stim_minutes or k["stim_minutes_default"],
+                       "note": STIM_SOURCE[cfg.assay]})
+    else:
+        inputs.append({"name": "plating time (h)", "value": cfg.plating_hours,
+                       "note": "kit p9: 24 or 48 h, per the cell-line datasheet"})
+    if cfg.assay == "camp_gi":
+        inputs.append({"name": "forskolin final (uM)", "value": cfg.fsk_final_uM,
+                       "note": "the manual leaves it open (optimize); A7 is 10X it, made just before use"})
+    why_lift = ("the loads cover it" if lift else "the kit's 20 mL of CP reagent and the manual's 60 uL "
+                "dilution steps leave no room for the dead volumes a lift needs; use the NEST deep-well plate the "
+                "definition describes, or a measured definition")
+    return {"rules": "bench", "lift_max_mm": lift, "lift_step_mm": LIFT_STEP_MM,
+            "lift_choices_mm": [round(i * LIFT_STEP_MM, 3) for i in range(int(round(lift / LIFT_STEP_MM)) + 1)],
+            "lift_note": why_lift, "over_tip_mm": OVER_TIP_MM, "dead_uL": dead, "min_load_uL": min_load,
+            "standards_need_uL": std_need, "stand_ins": stand_ins, "operator_inputs": inputs,
+            "cells_ok": cfg.fmt != "384",
+            "cells_note": ("WATER RUNS ONLY: the 384 low-volume plate needs a measured definition before cells"
+                           if cfg.fmt == "384" else "")}

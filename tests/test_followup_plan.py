@@ -178,12 +178,13 @@ def test_trough_loads_keep_the_tips_under_at_the_main_runs_lift(main_plan, tmp_p
 
 def test_pause_texts_unseal_and_resume(main_plan):
     """Round 2 PLAN-2: the robot pipettes into the assay plate after the stimulate pause, so the seal comes off
-    first; the detect pause says to resume, so the run ends succeeded. design.py's texts stay as they are."""
+    first; the detect pause says to resume, so the run ends succeeded. The main plan's texts already say both."""
     res, plan = resolved(main_plan)
     stim, det = (next(op["text"] for op in plan["ops"] if op["step"] == s) for s in ("stimulate", "detect"))
-    assert stim.startswith("Seal the NEW assay plate, incubate 60 min at 37 C") and "Return it to" not in stim
-    assert stim.endswith(". Remove the seal, return it to B2 in the same orientation, then resume.")
-    assert det.startswith("Lid or seal, 60 min") and det.endswith(". Then resume, so the run ends succeeded.")
+    assert stim.startswith("Seal the NEW assay plate, take it off B2 and incubate it 60 min at 37 C")
+    assert "Then remove the seal, put the plate back in B2 with A1 at the back left, and resume." in stim
+    assert det.startswith("Put the lid on the assay plate and the standards plate (B3) and leave them 60 min")
+    assert det.endswith(" Resume to end the run.")
     sheet = fp.deck_sheet(res, plan, "camp")
     assert ("5. At the stimulate pause: seal the NEW assay plate, 60 min at 37 C, remove the seal, return it to B2 in "
             "the same orientation, resume.\n") in sheet
@@ -191,7 +192,7 @@ def test_pause_texts_unseal_and_resume(main_plan):
     other, texts = copy.deepcopy(main_plan), {"stimulate": "Seal the assay plate, 60 min at 37 C.",
                                               "detect": "Read both plates, then resume."}
     for op in (op for op in other["ops"] if op["op"] == "pause"):
-        op["text"] = texts[op["step"]]
+        op["text"] = texts.get(op["step"], op["text"])
     plan = fp.followup_plan(other, fp.choose(other, REPEAT), 10.0)
     assert [op["text"] for op in plan["ops"] if op["op"] == "pause"] == [
         "Seal the NEW assay plate, 60 min at 37 C. Remove the seal before you resume.", texts["detect"]]
