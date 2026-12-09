@@ -1,4 +1,4 @@
-"""Thursday bench sheet: every number on it comes from the dye plans, the hand standard
+"""The dye bench sheet: every number on it comes from the dye plans, the hand standard
 gives the plan's fractions, every hand volume (mixing included) is pipettable, the protocol
 files are checked against the plans, the printed photo and ingest commands run as printed
 on a synthetic photo, and the page is plain ASCII in the house style."""

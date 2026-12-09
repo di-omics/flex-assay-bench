@@ -33,7 +33,7 @@ def test_milestone_fault_is_found_with_f1_1(any_dye_plan):
 
 
 def test_milestone_case_in_the_plate_layout(dye_plan):
-    """The case the report shows for Thursday's layout."""
+    """The case the report shows for the dye run's layout."""
     case, found, sc = _milestone(dye_plan)
     assert case["fault"]["where"] == ("serial dilution: nozzle 8 (row H) missed the carry from plate "
                                       "column 10 to plate column 9")

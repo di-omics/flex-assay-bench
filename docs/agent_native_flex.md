@@ -79,16 +79,29 @@ with no robot; `opentrons_simulate` never enters error recovery.
   valid, unexpired and unused; a non-loopback target needs the operator's `--allow-host` at server start. No tool
   resumes a paused run, recovers a failed command, homes, or writes offsets or calibration. The drivers above give
   an agent much wider access (live commands, recovery, offsets); the gates here are narrower by design.
+- Protocol code in a sandbox. Analyzing or simulating a protocol runs its Python, so `protocol_simulate` and
+  `protocol_analyze` run the child in `flexbench.sandbox` (sandbox-exec on macOS, bwrap on Linux): no network, no
+  keys in its environment, writes only in a fresh private folder. With no sandbox on the computer, they refuse for
+  a real robot. The checked bytes stay in memory; analysis, rehearsal and upload each get a fresh private copy.
+  The upload takes the protocol id from the robot's answer and checks the robot's own analysis against the checked
+  one; the start takes the run id and the play from its own requests, never from printed text.
+- What the twin vouches for. The rehearsal refuses any command type the twin does not model (gripper moves, moves to
+  a well, blow-outs, waits, modules), strokes off the well centre, and code that runs only on the robot
+  (`is_simulating`), which no analysis sees.
+- Trust boundary. Go tokens are plain JSON files, not signed. Any process running as the operator's user, including
+  controller code that uses `Toolbox` in the same Python process, can write a token or send any request to the robot.
+  The gates hold for an agent whose one path to the robot is this server, which cannot write the go folder or the
+  records folder. On a real robot, run only controller code you have read.
 - 1 run record. The twin and the robot write the same form, joined by the same step key, with raw files and a pass
   criterion fixed before the run (section 3).
 - The twin in the loop. Rehearsal in the twin is part of the gate, not an extra.
-- The benchmark. The drive benchmark (`flexbench.drivebench`, benchmark builder) calls the same `Toolbox` the MCP
+- The benchmark. The drive benchmark (`flexbench.drivebench`) calls the same `Toolbox` the MCP
   server serves, so a benchmark score and an MCP session measure the same tools.
 
 The layer reuses `flexbench.robot` (its read-only `Client`, which refuses anything but GET before the network, and
 its upload, start and stop commands with their gates) instead of a second HTTP client.
 
-### Checklist (from the instrument prompt)
+### Checklist
 
 | item | robot-server HTTP API, v10.1.0 | flexbench tools | link |
 |---|---|---|---|
@@ -116,7 +129,7 @@ The twin is 3 pieces, each with its own tier. All 3 run as open code on a laptop
 |---|---|---|---|---|
 | `flexbench.fakeflex.FakeFlex` | the same HTTP calls as the robot (`flexbench.robot`, the tools) | state, for the HTTP API | run lifecycle (idle, running, paused, succeeded, stopped, failed), actions and their 409 refusals, Labware Position Check runs and offsets, analyses; opt-in faults below | motion, liquid, timing (it serves the engine's commands as they are) |
 | `opentrons analyze` (the maker's engine) | the protocol file the robot gets | state, for the commands | the exact command list the Flex runs, tip and labware state, the checks the engine makes before a run | physics: no liquid, no timing |
-| `flexbench.sim` and the liquid model (`flexbench.lhmodel`, bridge builder) | the plan the protocol is rendered from; stroke for stroke the same as the engine's commands | physics, for liquid: well volumes and dye fraction per well | the predicted plate, source volumes running dry | uncalibrated: ASSUMED until fitted to real plates; `flexbench.sim` at `ef04163` does not respond to flow rate or tip heights |
+| `flexbench.sim` and the liquid model (`flexbench.lhmodel`) | the plan the protocol is rendered from; stroke for stroke the same as the engine's commands | physics, for liquid: well volumes and dye fraction per well | the predicted plate, source volumes running dry | uncalibrated: ASSUMED until fitted to real plates; `flexbench.sim` does not respond to flow rate or tip heights |
 
 FakeFlex switches, all off by default (the default fake behaves as before, byte for byte):
 
@@ -183,8 +196,7 @@ token; a pulled log alone only has the robot's own clock.
   and the tools report it; those steps then go through the App.
 - Command coverage: whole protocols only. No live single commands, no liquid-class transfers (a Python API call,
   not an HTTP command), no module tools.
-- Calibration: never written. Whether labware offsets count as calibration values under the prompt's rule is the
-  owner's call.
+- Calibration: never written. Whether labware offsets count as calibration values is left open.
 - Error recovery: never by a tool. The fake reproduces the waiting state and the error codes; the App does the rest.
 - Safety: door and E-stop are read, never bypassed; 1 go token per start; `flex_stop` passes no gate of ours, but
   the robot itself can refuse it (a run already ended, access control). The E-stop and the touchscreen stay the
@@ -213,23 +225,23 @@ Failures at the bench, and who sees them:
 
 ## 5. Sim-to-real gap
 
-`flexbench.gap` (bridge builder) fixes the dimensions and units before any run, as the instrument prompt asks:
+`flexbench.gap` fixes the dimensions and units before any run:
 state and error agreement per step key, seconds per step, uL per well, plate CV, and log2 error per dilution point.
 The run record's join is its input. With no real run yet, the gap is "not enough data", and `flexbench.gap` names
-the runs that would measure it. See `docs/rl_bridge.md` (bridge builder).
+the runs that would measure it. See `docs/rl_bridge.md`.
 
 ## 6. Bridge
 
-`docs/rl_bridge.md` (bridge builder) covers both parts: twin revision (which liquid-model parameters are fitted from
+`docs/rl_bridge.md` covers both parts: twin revision (which liquid-model parameters are fitted from
 measured plates) and the control policy (a learned correction on top of the expert liquid class, inside an action
-envelope the owner fixed, enforced by a guard that is not learned). What this backend gives it: gated tools as the
+envelope I fixed, enforced by a guard that is not learned). What this backend gives it: gated tools as the
 only way a policy reaches the robot, run records that join twin and robot, and a fake robot with real-shaped faults.
 
 ## Levels, per operation
 
 Levels 0, 1a and 1b only; no operation has reached 2a (nothing has run on hardware). "Schema 18" is the maker's
 [command schema](https://github.com/Opentrons/opentrons/blob/cb3227a0901b52ef7c737ffb530ec492110332c5/shared-data/command/schemas/18.json).
-The flexbench driver path is the protocol upload and start of `flexbench.robot` (at `ef04163`), called by
+The flexbench driver path is the protocol upload and start of `flexbench.robot`, called by
 `flex_upload` and `flex_start`.
 
 | operation | call | 0 mapped | 1a backend | 1b twin, tier | pass test |
@@ -243,6 +255,6 @@ The flexbench driver path is the protocol upload and start of `flexbench.robot` 
 | pause | `waitForResume` | yes: schema 18 | yes: flexbench protocols; resuming is the operator's | yes, state: the fake pauses (a stand-in operator resumes), the simulator logs it | the join pairs `pause:1`; `tests/test_fakeflex.py::test_runs_move_on_when_looked_at` |
 | home | `home` | yes: schema 18 | yes: the first command of every run; PyLabRobot [flex.py](https://github.com/PyLabRobot/pylabrobot/blob/036c607c52fff2c1ba1626fa400022146adc10cf/pylabrobot/opentrons/flex/flex.py) | yes, state: engine and fake (instant, no motion) | the gripper test above checks both homes in the engine record |
 
-The pass test for 1b is the one the prompt names: the same call runs with no instrument attached, with its tier
+The pass test for 1b: the same call runs with no instrument attached, with its tier
 stated. Every row above passes it through the engine and the fake (state); only aspirate and dispense also have a
 physics tier (well volumes), and that tier is uncalibrated.

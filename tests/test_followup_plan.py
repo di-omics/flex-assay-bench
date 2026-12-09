@@ -1,4 +1,4 @@
-"""The follow-up plan core (flexbench.followup_io, flexbench.followup_plan): spec section 11, items 1-10.
+"""The follow-up plan core (flexbench.followup_io, flexbench.followup_plan).
 
 Offline and robot-free. The slow test runs the opentrons engine on a rendered follow-up protocol.
 """
@@ -33,13 +33,13 @@ PICKS = [["A2", "A5"], ["C3", "A2"], ["C1", "A2"], ["A2", "A6"], ["A2", "A7"], [
 
 @pytest.fixture
 def main_plan() -> dict:
-    """The reference-only IP-One 96-well plan of spec 11 (built fresh per test, as conftest's fixtures are)."""
+    """The reference-only IP-One 96-well plan (built fresh per test, as conftest's fixtures are)."""
     carbachol = Compound("carbachol", "reference", 10.0, 10.0)
     return build(Config(assay="ip1", fmt="96", pipette="p1000", compounds=[carbachol]))
 
 
 def record(main: dict, decision: dict = REPEAT, evidence: str = "fixture") -> dict:
-    """A decision record of spec 3.3 (fixture: labeled, with a FIXTURE_ intake file)."""
+    """A decision record (fixture: labeled, with a FIXTURE_ intake file)."""
     intake = "step-00/FIXTURE_intake.json" if evidence == "fixture" else "step-00/intake.json"
     return {"schema": fio.SCHEMAS["decision"], "step": 1, "evidence": evidence,
             "label": fio.FIXTURE_NOTE if evidence == "fixture" else None,
@@ -90,7 +90,7 @@ def test_choose(main_plan):
                       ({"type": "new_concentration", "final_uM": 60.0}, "hand_recipe_out_of_range"),
                       ({"type": "new_concentration", "final_uM": 0.0312}, "hand_recipe_out_of_range")):
         assert refusal(fp.choose, main_plan, {**REPEAT, "next": nxt}) == code
-    for asked in (0.03125, 0.031251):       # at the hand-dilution floor, where snap() alone gives 0.0312 (round 2)
+    for asked in (0.03125, 0.031251):       # at the hand-dilution floor, where snap() alone gives 0.0312
         low = fp.choose(main_plan, {**REPEAT, "next": {"type": "new_concentration", "final_uM": asked}})
         assert (low["final_uM"], low["final_uM_asked"], low["intermediate_mM"]) == (
             0.0313, asked, fp.intermediate_mM(main_plan, 0.0313))
@@ -126,7 +126,7 @@ def test_followup_plan_layout(main_plan, ask):
 
 
 def test_cells_mix_leaves_the_trough_its_dead_volume(main_plan, monkeypatch):
-    """Round 2 PLAN-1: the mix before the first cells column draws at most (A3 load - dead) / 8 per channel, in
+    """the mix before the first cells column draws at most (A3 load - dead) / 8 per channel, in
     10 uL steps, with the main plan's cycles; A3 stays 1450 uL. A cap under 50 uL is not built."""
     res, plan = resolved(main_plan)
     cells = next(op for op in plan["ops"] if op["step"] == "cells")["transfers"]
@@ -141,7 +141,7 @@ def test_cells_mix_leaves_the_trough_its_dead_volume(main_plan, monkeypatch):
 
 
 def test_trough_loads_keep_the_tips_under_at_the_main_runs_lift(main_plan, tmp_path):
-    """Round 4 SCI-R4-4: Raise heights lifts every trough tip, so the trough loads keep 0.5 mm of liquid over the
+    """Raise heights lifts every trough tip, so the trough loads keep 0.5 mm of liquid over the
     tips (asp_z + lift) at their last draws: at lift 0 finalize's own loads (600 uL dead covers the 412 uL needed), at
     the main run's 1.0 mm a dead volume of 939 uL, in the plan, the protocol, resolved.json and the sheet. The
     trough geometry is the installed reservoir definition's."""
@@ -171,13 +171,13 @@ def test_trough_loads_keep_the_tips_under_at_the_main_runs_lift(main_plan, tmp_p
     sheet = fp.deck_sheet(res1, plan1, tmp_path, main_values=main)
     for want in (f"capped so the trough keeps its 939 uL\n", "A3 cells in stimulation buffer: 1800 uL",
                  "  The trough loads keep 0.5 mm of liquid over the tips at Raise heights 1 mm, the main run's (its "
-                 "log).\n", f"     The main run's values: {main}.\n"):            # round 4 OP4-8
+                 "log).\n", f"     The main run's values: {main}.\n"):
         assert want in sheet, want
     assert "--expect-mount" not in sheet and "troughs_short" in fp.deck_sheet(res0, plan0, tmp_path)
 
 
 def test_pause_texts_unseal_and_resume(main_plan):
-    """Round 2 PLAN-2: the robot pipettes into the assay plate after the stimulate pause, so the seal comes off
+    """the robot pipettes into the assay plate after the stimulate pause, so the seal comes off
     first; the detect pause says to resume, so the run ends succeeded. The main plan's texts already say both."""
     res, plan = resolved(main_plan)
     stim, det = (next(op["text"] for op in plan["ops"] if op["step"] == s) for s in ("stimulate", "detect"))
@@ -188,7 +188,7 @@ def test_pause_texts_unseal_and_resume(main_plan):
     sheet = fp.deck_sheet(res, plan, "camp")
     assert ("5. At the stimulate pause: seal the NEW assay plate, 60 min at 37 C, remove the seal, return it to B2 in "
             "the same orientation, resume.\n") in sheet
-    assert f"  6. At the final detect pause: {det}\n" in sheet       # round 3 OP-7: the touchscreen's own text
+    assert f"  6. At the final detect pause: {det}\n" in sheet       # the touchscreen's own text
     other, texts = copy.deepcopy(main_plan), {"stimulate": "Seal the assay plate, 60 min at 37 C.",
                                               "detect": "Read both plates, then resume."}
     for op in (op for op in other["ops"] if op["op"] == "pause"):
@@ -254,9 +254,9 @@ def test_tips_used_from_log(main_plan):
 def test_patch_tip_start(main_plan):
     res, plan = resolved(main_plan)
     tag, text = res["tag"], fp.render_followup(plan, res)
-    assert text.count(PATCHED) == 1 and EXEC not in text and text.count("\nTIP_START = ") == 1     # round 2 PLAN-9
+    assert text.count(PATCHED) == 1 and EXEC not in text and text.count("\nTIP_START = ") == 1
     assert text.count('\nTIP_START = {"t1000": 1, "t200": 1, "t50": 4}\nOPS = json.loads(') == 1
-    assert fp.expected_picks(plan) == PICKS         # spec 6.3: the repeat of A10 with plan starts 4/1/1
+    assert fp.expected_picks(plan) == PICKS         # the repeat of A10 with plan starts 4/1/1
     tip_lines = "".join(ln for ln in text.splitlines(keepends=True) if ln.startswith("# Tips: "))
     assert tip_lines.startswith("# Tips: t50 rack in A2, first full column 5 (columns 1-4 empty)\n")
     undone = (text.replace(PATCHED, EXEC).replace('TIP_START = {"t1000": 1, "t200": 1, "t50": 4}\n', "")
@@ -276,7 +276,7 @@ def test_resolve_record(main_plan, monkeypatch):
     res, plan = resolved(main_plan)
     body = {k: v for k, v in res.items() if k not in ("tag", "protocol_file", "protocol_name")}
     assert res["tag"] == "fu01-" + fio.sha256_obj(body)[:8] and list(res)[:3] == ["schema", "step", "tag"]
-    assert fp.tag_of(res) == res["tag"] and fp.names_ok(res)       # round 2 PLAN-8
+    assert fp.tag_of(res) == res["tag"] and fp.names_ok(res)
     for edit in ({"tips": {**res["tips"], "mode": "fresh"}}, {"tag": "fu01-00000000"}):
         assert fp.tag_of({**res, **edit}) != {**res, **edit}["tag"], edit
     for edit in ({"protocol_file": "other.py"}, {"protocol_name": "flexbench ip1 96-well follow-up"}, {"tag": None},
@@ -307,7 +307,7 @@ def test_resolve_record(main_plan, monkeypatch):
 
 
 def test_deck_sheet_renews_every_new_or_fresh_slot(main_plan, tmp_path):
-    """Round 4 OP4-1, OP4-2: before the real run the sheet renews every slot its deck table marks NEW or fresh: the
+    """before the real run the sheet renews every slot its deck table marks NEW or fresh: the
     deep-well plate in C2 too, whose column 11 a water practice leaves holding 965 uL and whose standards column it
     leaves holding 20 uL. And every run starts with followup_run dispatch, never with Run again or Start."""
     for tips in ("fresh", "operator"):
@@ -335,7 +335,7 @@ def test_deck_sheet_renews_every_new_or_fresh_slot(main_plan, tmp_path):
 
 
 def test_practice_only_sheets_say_what_to_load_and_what_follows(main_plan, tmp_path):
-    """Round 4 OP4-5: a practice-only sheet (FIXTURE, tips mode plan or run-log, no clean anchor) says to load water,
+    """a practice-only sheet (FIXTURE, tips mode plan or run-log, no clean anchor) says to load water,
     reads no plate at step 6, and its After block goes on as pull's next line does: FIXTURE reads from followup
     fixture; else the report, no intake, and why no real run follows in this campaign. A sheet that allows a real run
     reads the plates at step 6 in the real run only."""
@@ -378,13 +378,13 @@ def test_deck_sheet(main_plan, tmp_path):
                  "7 uL master 10 mM + 98 uL DMSO", "this run does not load): A1, B1", f"--operator-ok {sha12}",
                  "t50 rack in A2 (partly used, first full column 5):\n", "--mode practice ",
                  "          .  .  .  .  U  U  U  U  U  U  o  o      . empty   U this run   o left full\n",
-                 every.format("columns 5-10", "A2", "columns 5-10", "are"),       # round 2 PLAN-3, per rack
+                 every.format("columns 5-10", "A2", "columns 5-10", "are"),       # per rack
                  every.format("columns 2-4", "C1", "columns 2-4", "are"),
                  every.format("column 2", "C3", "column 2", "is"),
                  "  A real run needs tips mode fresh or operator, set by prepare before the first upload; once a step "
                  "has an upload it is frozen, so start a new campaign folder (followup init with this folder's step-00 "
                  "plan and intake, then decide, prepare and check there).\n",
-                 # round 3 OP-5, OP-6, OP-7: confirm the run before pull; where the LPC run id and the main run's
+                 # confirm the run before pull; where the LPC run id and the main run's
                  # values come from; the plate labels, the reader protocol and the export columns
                  "  4. At the first pause, confirm the run: python -m flexbench.followup_run reconcile --dir ",
                  " --confirm-run <first 8+ characters of the run id> (pull and the report wait for this).\n",
@@ -395,7 +395,7 @@ def test_deck_sheet(main_plan, tmp_path):
                  "in the App.\n",
                  "  Label the NEW assay plate (B2) and NEW standards plate (B3) with the ids you will give "
                  "reader_packet.\n",
-                 "     Practice only: the plates are not read; resume.\n",           # round 4 OP4-5
+                 "     Practice only: the plates are not read; resume.\n",
                  "/camp/step-01/runs (read-only); pull when it ends.\n", "9. After the run\n"):
         assert want in text, want
     assert "Practice run, then the real run" not in text and "After the REAL run" not in text     # practice only
@@ -418,9 +418,9 @@ def test_deck_sheet(main_plan, tmp_path):
                 "--mode real: start it with followup_run dispatch (step 3), never with Run again or Start on the "
                 "touchscreen or in the App.\n  A campaign gets one real dispatch, whatever becomes of it: if it starts "
                 "no run, start a new campaign (the same decision, with its own protocol id on the robot).\n\n6. Run "
-                "steps (mode: practice or real)\n")       # round 3 OP-2, round 4 OP4-1, round 5
+                "steps (mode: practice or real)\n")
     assert practice in measured and "\n8. After the REAL run\n" in measured
-    lone = fp.deck_sheet(*resolved(main_plan, "fresh", evidence="measured", decision={       # round 2 PLAN-5
+    lone = fp.deck_sheet(*resolved(main_plan, "fresh", evidence="measured", decision={
         **REPEAT, "suspect_wells": ["A10", "A11"], "exclude_wells": ["A10", "E11"]}), tmp_path).splitlines()
     warn = ("  WARNING: no clean main anchor at 10 uM is left, so QC cannot bridge this follow-up to the main plate: "
             "practice only")
@@ -449,7 +449,7 @@ FILL = {"<robot IP>": "127.0.0.1", "<run id>": "run-0001", "<LPC run id>": "lpc-
 
 
 def test_deck_sheet_commands_parse(main_plan, tmp_path, monkeypatch):
-    """Round 2 PLAN-4: every command the sheet prints, its placeholders filled in, passes the real parser of its
+    """every command the sheet prints, its placeholders filled in, passes the real parser of its
     module (parse only: nothing runs), and step 2 names the runtime parameters as render_flex shows them in the App."""
     from flexbench import __main__ as cli
     from flexbench import followup, followup_report, followup_run
@@ -498,7 +498,7 @@ def test_deck_sheet_commands_parse(main_plan, tmp_path, monkeypatch):
 
 
 def test_deck_sheet_interrupt_steps_follow_reconcile(main_plan, tmp_path):
-    """Round 2 integration (RUN-1, RUN-2): the sheet's OPEN line holds for every outcome status reports, and it
+    """the sheet's OPEN line holds for every outcome status reports, and it
     offers --confirm-none only as reconcile does (reconcile refuses it once robot start reported a run)."""
     text = fp.deck_sheet(*resolved(main_plan), tmp_path / "camp")
     assert " (OPEN: a dispatch is not reconciled yet; upload, dispatch and pull refuse until it is).\n" in text
@@ -520,7 +520,7 @@ def test_io_records_and_journal(tmp_path, capsys):
                              (fio.reads_of, ({"complete": False},), "intake_incomplete")):
         assert refusal(call, *args) == code
     for name, text in (("nan.json", '{"a": NaN}'), ("inf.json", '{"a": [1, Infinity]}'),
-                       ("minus.json", '{"a": {"b": -Infinity}}')):      # round 2 IO-2: never written (allow_nan=False)
+                       ("minus.json", '{"a": {"b": -Infinity}}')):      # never written (allow_nan=False)
         (tmp_path / name).write_text(text)
         with pytest.raises(fio.Refusal) as e:
             fio.read_json(tmp_path / name)
@@ -570,7 +570,7 @@ def test_io_records_and_journal(tmp_path, capsys):
 
 
 def test_every_fsync_is_a_full_fsync_on_macos(tmp_path, monkeypatch):
-    """Round 2 IO-1: on macOS each fsync of followup_io (write_once, write_replace, journal_append and their
+    """on macOS each fsync of followup_io (write_once, write_replace, journal_append and their
     folders) is followed by F_FULLFSYNC on the same fd, which flushes the drive's cache; an OSError from it is
     ignored. Run on any system: the platform and fcntl are stand-ins here."""
     calls, fail = [], []
@@ -601,7 +601,7 @@ def test_every_fsync_is_a_full_fsync_on_macos(tmp_path, monkeypatch):
 
 
 def test_journal_rows_are_only_what_journal_append_writes(tmp_path):
-    """Round 2 IO-3: a line is a row only with schema, seq (an int, its line number counting every line), a
+    """a line is a row only with schema, seq (an int, its line number counting every line), a
     non-empty at and a known event. A hand-typed row, a deleted or moved row and a blank line are unreadable (robot
     commands then refuse journal_damaged, prepare frozen); journal_append after a torn line still reads back."""
     s = tmp_path / "step-01"

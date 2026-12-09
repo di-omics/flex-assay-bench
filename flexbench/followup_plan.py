@@ -2,13 +2,13 @@
 
 What it is: everything between a recorded decision and an engine-checked protocol, as functions over plan dicts
 (opentrons runs only in engine_record): ONE extra experiment on NEW plates with fresh cells beside bridging
-controls (spec 6.1: vehicle, a reference bridge at the main top dose, donor-only, standards), one tip rack per
+controls (vehicle, a reference bridge at the main top dose, donor-only, standards), one tip rack per
 size with its first column patched into the protocol (TIP_START) and checked against the engine's pickUpTip
 wells. Volumes, heights and mixes come from the main plan.
 What it is not: no campaign files (followup), no robot traffic (followup_run), no report (followup_report).
 design, checks, render_flex and engine are called, never changed.
 
-Interface (spec 4.2; underscore names are private; every Refusal ends "Nothing was sent to the robot."):
+Interface (underscore names are private; every Refusal ends "Nothing was sent to the robot."):
   COLS, STD_COLS, STD_NEG_COL, BRIDGE_ROWS, COND_ROWS, STEP1, TOTAL_UL, MIN_TAKE_UL, GRID_UL, EXACT, MAX_ERR,
     TIP_MODES, REAL_TIP_MODES, GROUPS
   snap(x) -> float; reference_only(plan) -> compound; intermediate_mM(main, final_uM) -> float
@@ -19,7 +19,7 @@ Interface (spec 4.2; underscore names are private; every Refusal ends "Nothing w
   resolve_tips(main, need, mode, starts=None, doc=None) -> {mode, observed, tip_start, racks, remove_slots};
     mode is a TIP_MODES name ("run_log", not the CLI's "run-log"); starts {"t50": ("A2", 5), ...} for operator
   trough_uL(h) -> uL one trough holds up to h mm; trough_loads(plan, lift_mm=0.0) -> {"A1": uL, ...}: finalize's
-    loads with a dead volume that keeps 0.5 mm of liquid over the tips at Raise heights lift_mm (round 4 SCI-R4-4)
+    loads with a dead volume that keeps 0.5 mm of liquid over the tips at Raise heights lift_mm
   followup_plan(main, chosen, bridge_uM, lift_mm=0.0) -> plan with finalize's own tip racks
   resolve(main, decision_rec, tips_mode, *, main_plan_sha256, decision_sha256, starts=None, main_doc=None,
     master_uL=None, lift_mm=0.0) -> (resolved, plan); the plan then carries the resolved racks, tip_start and followup
@@ -166,7 +166,7 @@ def _floor_mM(master_mM: float) -> float:
 
 
 def hand_recipe(master_mM: float, target_mM: float) -> list[dict]:
-    """Hand dilution of the master stock in DMSO into a tube (spec 4.2): one step within MAX_ERR, else step 1 the
+    """Hand dilution of the master stock in DMSO into a tube: one step within MAX_ERR, else step 1 the
     first of STEP1 whose step 2 lands within MAX_ERR and leaves 10 uL in the step-1 tube."""
     floor_mM = _floor_mM(master_mM)
     if not (math.isfinite(target_mM) and floor_mM * (1 - 1e-9) <= target_mM <= master_mM * (1 + 1e-9)):
@@ -362,7 +362,7 @@ def _cap_cells_mix(plan: dict, lift_mm: float = 0.0) -> None:
 
 
 def followup_plan(main: dict, chosen: dict, bridge_uM: float, lift_mm: float = 0.0) -> dict:
-    """The plan of spec 6.1 and 6.2, finalized; its tip racks are finalize's own until resolve() swaps them. Its
+    """The follow-up plan, finalized; its tip racks are finalize's own until resolve() swaps them. Its
     trough loads keep 0.5 mm of liquid over the tips at Raise heights lift_mm (the main run's, from its log)."""
     ref, d, v, rows8 = reference_only(main), main["dilution"], main["volumes_uL"], L.ROWS[:8]
     factor, top = d["compound_factor"], d["top_col"]
@@ -472,7 +472,7 @@ def names_ok(resolved: dict) -> bool:
 def resolve(main: dict, decision_rec: dict, tips_mode: str, *, main_plan_sha256: str, decision_sha256: str,
             starts: dict | None = None, main_doc: dict | None = None, master_uL: float | None = None,
             lift_mm: float = 0.0) -> tuple[dict, dict]:
-    """(resolved, plan) of spec 3.4 and 3.5. Same inputs, same tag; any change (tips, decision, the lift the trough
+    """(resolved, plan). Same inputs, same tag; any change (tips, decision, the lift the trough
     loads are made for) gives a new tag."""
     if not decision_rec.get("buildable"):
         why = decision_rec.get("refusal") or {}
@@ -648,7 +648,7 @@ def _grid(rack: dict, fresh: bool) -> list[str]:
 
 
 def _after(why: str | None, ev: str, d: str, bridge_at: str) -> list[str]:
-    """The sheet's last lines after pull, as pull's next line goes on (round 4 OP4-5): the reads and the intake of a
+    """The sheet's last lines after pull, as pull's next line goes on: the reads and the intake of a
     real run; the FIXTURE reads; or, practice only, the report and why no real run follows here."""
     report = f"  python -m flexbench.followup_report --dir {d}"
     if not why:
@@ -670,9 +670,9 @@ def _after(why: str | None, ev: str, d: str, bridge_at: str) -> list[str]:
 
 def deck_sheet(resolved: dict, plan: dict, campaign_dir, operator_ok: str | None = None,
                main_values: str | None = None) -> str:
-    """The operator's sheet of spec 6.5; ASCII, every line labeled() with the evidence. operator_ok: the code of the
+    """The operator's sheet; ASCII, every line labeled() with the evidence. operator_ok: the code of the
     protocol bytes written (sha256[:12]); without it, the code of render_followup(plan, resolved). main_values: the
-    main run's App values from its log (round 4 OP4-8)."""
+    main run's App values from its log."""
     ev, tag, tips, cond, br = (resolved[k] for k in ("evidence", "tag", "tips", "condition", "bridge"))
     tubes, src, prep, dest, res = (resolved[k] for k in ("tubes", "source", "prep", "destination", "reservoir"))
     d, host = shlex.quote(str(campaign_dir)), "<robot IP>"
@@ -732,7 +732,7 @@ def deck_sheet(resolved: dict, plan: dict, campaign_dir, operator_ok: str | None
     names = {src["slot"]: ("PCR plate", " with tubes R and F"), prep["slot"]: ("deep-well plate", dw),
              L.DECK["reservoir"]: ("reservoir", " with cells and kit reagents"),
              dest["assay"]["slot"]: ("assay plate", ""), dest["standards"]["slot"]: ("standards plate", "")}
-    renew = []                      # round 4 OP4-1: every slot the deck table marks NEW or fresh
+    renew = []                      # every slot the deck table marks NEW or fresh
     for slot, load_name in resolved["deck"]:
         r = racks.get(slot)
         if r:
@@ -772,7 +772,7 @@ def deck_sheet(resolved: dict, plan: dict, campaign_dir, operator_ok: str | None
             "with Run again or Start on the touchscreen or in the App.",
             "  A campaign gets one real dispatch, whatever becomes of it: if it starts no run, start a new campaign "
             "(the same decision, with its own protocol id on the robot)."]))
-    else:                           # round 4 OP4-5: what a practice-only sheet loads
+    else:                           # what a practice-only sheet loads
         sections.append((f"Practice only ({why})", [f"  Every run of this protocol is a practice run: it {water}"]))
     values = (f"     The main run's values: {main_values}." if main_values else
               "     The main run's values: its log from init --main-log (step-00/runs), else that run's parameters in "

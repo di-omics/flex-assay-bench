@@ -1,6 +1,6 @@
 """Plan math: the dyed-water run in both layouts, and every assay plan.
 
-The dye numbers below are what goes on the bench on Thursday: 11 dose levels,
+The dye numbers below are what goes on the bench for the dye run: 11 dose levels,
 2-fold, 0.5 down to 0.5/1024 of the dye stock, 100 uL in every read well.
 """
 from __future__ import annotations

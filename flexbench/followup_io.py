@@ -7,7 +7,7 @@ drive's cache there. A FIXTURE marker anywhere in a record makes its evidence "f
 What it is not: no planning, robot traffic or commands. Importing it has no side effects (bench is imported
 inside step_lock only).
 
-Interface (spec 4.1; nothing else here is public):
+Interface (nothing else here is public):
   SCHEMAS, FIXTURE_NOTE, FAKE_MARK, PURPOSES, JOURNAL, EVENTS, TIP_MODES, REAL_TIP_MODES
   Refusal(code, msg) with .code and .msg; refused(e) prints "REFUSED [code]: msg" and returns 2; now()
   sha256_file(path) (Refusal missing); sha256_obj(obj); read_json(path) (Refusal missing, bad_json: also a
@@ -272,7 +272,7 @@ def run_params(doc: dict) -> dict:
 
 
 def main_values(params: dict) -> str | None:
-    """The main run's App values as the deck sheet and upload print them (round 4 OP4-8); None without a mount."""
+    """The main run's App values as the deck sheet and upload print them; None without a mount."""
     if "mount" not in params:
         return None
     return (f"Pipette mount {params['mount']}, Skip pauses off, Raise heights {float(params.get('lift_mm') or 0.0):g} "
@@ -281,7 +281,7 @@ def main_values(params: dict) -> str | None:
 
 def unbuildable(root, campaign: dict) -> str | None:
     """Why this campaign's decision builds no follow-up (step-01/decision.json buildable false) and the way on; None
-    when it builds one or no readable decision.json is there (OP4-4)."""
+    when it builds one or no readable decision.json is there."""
     try:
         rec = read_json(pathlib.Path(root) / "step-01" / "decision.json")
     except Refusal:

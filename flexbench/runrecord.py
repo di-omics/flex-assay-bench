@@ -1,7 +1,7 @@
 """One run record for the twin and the robot, in the same form (schema flexbench.runrecord/1).
 
-By Di Hu. The owner's instrument prompt (item 3) asks that the twin and the instrument each write 1 run record in the
-same form, joined by a step key that is the same in both. This module makes those records and joins them.
+By Di Hu. The twin and the instrument each write 1 run record in the same form, joined by a step key
+that is the same in both. This module makes those records and joins them.
 
 A record is a JSON document:
 - label: SIMULATED (the twin, the engine analysis), FAKE ROBOT (fakeflex.FakeFlex) or ROBOT. A FAKE ROBOT or

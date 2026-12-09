@@ -155,7 +155,7 @@ def context(root, need_check: bool = True) -> dict:
 
 
 def _unbound(sdir: pathlib.Path, res: dict, strict: bool) -> str | None:
-    """Why resolved.json is not bound to its tag (spec 3.4): the tag of its contents, its names, plan.json's tag."""
+    """Why resolved.json is not bound to its tag: the tag of its contents, its names, plan.json's tag."""
     from .followup_plan import names_ok, tag_of     # the plan side loads numpy and the engine, so only here
     tag, want = res["tag"], tag_of(res)
     if tag != want:
@@ -174,7 +174,7 @@ def _unbound(sdir: pathlib.Path, res: dict, strict: bool) -> str | None:
 
 
 def _repeat(ctx: dict) -> str:
-    """The new-campaign line once this decision ran or may have run: from these main records it repeats (RS4-4)."""
+    """The new-campaign line once this decision ran or may have run: from these main records it repeats."""
     return ("a new campaign from these main records makes this same decision again, so it repeats this follow-up: "
             "only to redo it (for example, the real run failed), " + new_campaign(ctx["root"], ctx["campaign"])
             + ". A different follow-up needs new main data (a new main plan and intake)")
@@ -326,7 +326,7 @@ def _main_log(ctx: dict) -> tuple[str | None, dict]:
 
 
 def _main_values(ctx: dict) -> str | None:
-    """The main run's App values from the run log init recorded (OP4-8); None without a usable one."""
+    """The main run's App values from the run log init recorded; None without a usable one."""
     try:
         f, doc = _main_log(ctx)
     except Refusal:
@@ -359,7 +359,7 @@ def _expected(ctx: dict, mode: str, mount, lift) -> tuple[dict | None, str | Non
 
 
 def _short(ctx: dict, lift) -> str | None:
-    """Round 4 SCI-R4-4: the troughs that, loaded as this step's sheet says, leave under 0.5 mm of liquid over the
+    """the troughs that, loaded as this step's sheet says, leave under 0.5 mm of liquid over the
     tips at their last draws at Raise heights lift, with the uL each needs more; None when every trough has enough."""
     from .followup_plan import trough_loads     # the plan side loads numpy and the engine, so only here
     plan = read_json(ctx["plan_path"])
@@ -377,7 +377,7 @@ def _pids(ctx: dict) -> set:
 
 
 def _step_runs(runs: list, pids: set) -> list[dict]:
-    """The runs of the step's protocols in one look at the run list, journaled with that look (RS4-1)."""
+    """The runs of the step's protocols in one look at the run list, journaled with that look."""
     return [{"id": r.get("id"), "protocol_id": r.get("protocolId"), "status": r.get("status"),
              "started_at": r.get("startedAt")} for r in runs if r.get("protocolId") in pids]
 
@@ -427,7 +427,7 @@ def _stuck(ctx: dict, o: dict) -> str:
 
 
 def _history(ctx: dict, runs: list) -> tuple[str, str | None] | None:
-    """Why the run list may have lost a run of the step's protocols since the step's first upload (RS4-1), and since
+    """Why the run list may have lost a run of the step's protocols since the step's first upload, and since
     when; None when no run can have dropped unseen. Every journaled look (upload, dispatch, reconcile, pull) and the
     current one must each share a run with the next (an empty list shares none), and every unrecorded run of the
     step's protocols a look saw, unless it ended unstarted, must be listed now. Clock-free, as _rolled_over."""
@@ -455,7 +455,7 @@ def _history(ctx: dict, runs: list) -> tuple[str, str | None] | None:
 
 
 def _robot_checks(c, ctx: dict, pid: str, lpc_run: str, expected: dict | None) -> tuple:
-    """Step 2 of spec 8.1, GET requests only: identity and purpose, the protocol, the run list, the LPC run."""
+    """Step 2 of the drill, GET requests only: identity and purpose, the protocol, the run list, the LPC run."""
     ident, res = _checked_identity(c, ctx), ctx["resolved"]
     try:
         p = c.get(f"/protocols/{pid}").get("data") or {}
@@ -543,7 +543,7 @@ def _created(lines: list) -> str | None:
 
 
 def _playing(ctx: dict, o: dict) -> str | None:
-    """The run robot start reported PLAYING for dispatch o (RS4-3): created_run_id with rc 0, else its own PLAYING
+    """The run robot start reported PLAYING for dispatch o: created_run_id with rc 0, else its own PLAYING
     line (start_<dispatch_id>.txt is kept after a kill); listed by the robot or not."""
     ret = _returned(ctx, o) or {}
     if ret.get("rc") == 0 and ret.get("created_run_id"):
@@ -592,7 +592,7 @@ def _source(ctx: dict, o: dict, rid: str) -> str:
 
 
 def _outcome(ctx: dict, o: dict) -> str:
-    """What the journal knows of robot start for open dispatch o (spec 8.2.1)."""
+    """What the journal knows of robot start for open dispatch o."""
     ret, rid = _returned(ctx, o), next(iter(_made(ctx, o, fresh=True)), None)
     if ret is None:
         return "robot start was sent and its outcome was never recorded"
@@ -708,7 +708,7 @@ def _dispatch_id(ctx: dict) -> str:
 
 def dispatch(root, host, port, timeout, mode, go, lpc_run, operator_ok, note, expect_mount=None,
              expect_lift_mm=None) -> int:
-    """Spec 8.1. 0 robot start reported PLAYING (open until reconcile); 1 start failed or uncertain (open); 130
+    """Dispatch. 0 robot start reported PLAYING (open until reconcile); 1 start failed or uncertain (open); 130
     interrupted (open); 2 refused with nothing sent, or robot start refused (rc 2) and no new run seen (closed). A
     real dispatch is the campaign's one: once its start_sent is journaled, no other dispatch goes."""
     if mode not in robot.MODES:
@@ -875,7 +875,7 @@ def _named(ctx: dict, o: dict) -> list[str]:
 
 def _all_played(ctx: dict, o: dict, cands: list) -> list[str]:
     """Runs of the protocol that played after dispatch o: the started candidates, and the run robot start reported
-    PLAYING whether or not the robot still lists it (RS4-3)."""
+    PLAYING whether or not the robot still lists it."""
     p = _playing(ctx, o)
     return list(dict.fromkeys([x["id"] for x in cands if x["started"]] + ([p] if p else [])))
 
@@ -899,7 +899,7 @@ def _runs(c, ctx: dict) -> list:
 
 
 def reconcile(root, host, port, timeout, confirm_run=None, confirm_none=False) -> int:
-    """Spec 8.2, GET requests only. 0 reconciled, or nothing open and no started run of the step's protocol
+    """GET requests only. 0 reconciled, or nothing open and no started run of the step's protocol
     unrecorded; 1 candidates (or such runs) listed, waiting for the operator, or a dispatch no run can close. Fail
     closed: --confirm-run takes the one run that played after the dispatch, or, when none played, a run that never
     started, and only one the robot lists now; --confirm-none only with no candidate, no run the dispatch's records
@@ -1075,7 +1075,7 @@ def pull(root, host, port, timeout) -> int:
         run_id, c = _reconciled_run(ctx), robot.Client(host, port, timeout)
         path, doc = _guard(_pull_run, c, ctx, run_id)
         st, complete = (doc.get("data") or {}).get("status"), (doc.get("pulled") or {}).get("complete") is True
-        try:                        # a look at the run list: a run of the protocol started outside dispatch (OP4-2)
+        try:                        # a look at the run list: a run of the protocol started outside dispatch
             runs = c.get("/runs", pageLength=LOOK).get("data") or []
         except (robot.RobotError, OSError, ValueError):
             runs = None
@@ -1091,7 +1091,7 @@ def pull(root, host, port, timeout) -> int:
 
 
 def _practice_end(ctx: dict, run: dict) -> str | None:
-    """How the pulled practice run ended when not cleanly (RS4-8): its end state and failed commands, from its pulled
+    """How the pulled practice run ended when not cleanly: its end state and failed commands, from its pulled
     log; None when it succeeded with no failed command."""
     p = next((p for p in reversed(ctx["state"]["pulled"]) if p.get("run_id") == run["run_id"]), {})
     try:
@@ -1105,7 +1105,7 @@ def _practice_end(ctx: dict, run: dict) -> str | None:
 
 
 def _report_fail(ctx: dict) -> str | None:
-    """The sections step-01/report.json gives FAIL (execution, QC), if it is there (OP4-4)."""
+    """The sections step-01/report.json gives FAIL (execution, QC), if it is there."""
     try:
         rep = read_json(ctx["sdir"] / "report.json")
     except Refusal:

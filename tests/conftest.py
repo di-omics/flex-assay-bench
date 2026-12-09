@@ -42,7 +42,7 @@ def dye_plan_for(layout: str) -> dict:
 
 @pytest.fixture
 def dye_plan() -> dict:
-    """The Thursday plan: dye diluted straight in the 96-well plate."""
+    """The dye plan: dye diluted straight in the 96-well plate."""
     return dye_plan_for("plate")
 
 

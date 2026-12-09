@@ -1,6 +1,6 @@
 """Plan-side commands of the one-step follow-up: a labeled fixture, the campaign folder, the decision, the protocol.
 
-What it is: the campaign I/O around followup_plan (spec 2, 3.1-3.5, 4.3, 5, 10). fixture writes FIXTURE-labeled
+What it is: the campaign I/O around followup_plan. fixture writes FIXTURE-labeled
 simulated reader counts (a CSV, its write-once manifest, the reader intake). init archives the main plan that ran
 and its complete intake, made with --plan from those bytes, in a new campaign folder. decide shows one policy the
 archived plate in the bench's packet fields and records its choice and why, write-once and bound by sha256 to the
@@ -116,7 +116,7 @@ def _fault(plan: dict, ref: str, well: str) -> dict:
 
 
 def make_fixture(plan_path, out_dir, seed, fault_well=None, cells_scale=1.0, run_id=None) -> dict:
-    """Simulated reader counts of one plan, labeled FIXTURE in the data itself (spec 3.2, 10): the CSV with a label
+    """Simulated reader counts of one plan, labeled FIXTURE in the data itself: the CSV with a label
     column on every row, its write-once manifest and the reader intake made from it, FIXTURE- plate and run ids."""
     plan_path, out = pathlib.Path(plan_path), pathlib.Path(out_dir)
     plan, prov = _plan_source(plan_path)
@@ -167,7 +167,7 @@ def make_fixture(plan_path, out_dir, seed, fault_well=None, cells_scale=1.0, run
 # ----------------------------------------------------------------------------- campaign and decision
 
 def init(root, plan_path, intake_path, purpose, main_log=None) -> dict:
-    """A new campaign folder (spec 2, 3.1): the archived main plan that ran, its complete reader intake made with
+    """A new campaign folder: the archived main plan that ran, its complete reader intake made with
     --plan from those plan bytes and, optionally, the main run's pulled log. campaign.json is written last."""
     root, plan_path, intake_path = pathlib.Path(root), pathlib.Path(plan_path), pathlib.Path(intake_path)
     if (root / "campaign.json").exists():
@@ -265,7 +265,7 @@ def decision_packet(root) -> tuple[dict, dict]:
 
 def decide(root, policy="baseline", policy_cmd=None, timeout=600.0) -> dict:
     """One policy picks the one extra experiment; the record keeps its answer, why, the exact packet and the input
-    hashes (spec 3.3). A choice the follow-up cannot build is recorded too, with buildable false and the refusal."""
+    hashes. A choice the follow-up cannot build is recorded too, with buildable false and the refusal."""
     root = pathlib.Path(root)
     camp, sdir = load_campaign(root), step_dir(root, 1)
     if (sdir / "decision.json").exists():
@@ -383,7 +383,7 @@ def _decision_record(path: pathlib.Path, main: dict, inputs: dict) -> dict:
 
 
 def prepare(root, tips="fresh", starts=None, master_uL=None) -> dict:
-    """Resolve the follow-up (spec 3.4, 3.5) and write resolved.json, plan.json, the protocol and deck.txt: again and
+    """Resolve the follow-up and write resolved.json, plan.json, the protocol and deck.txt: again and
     again until an upload is journaled, then frozen. A stale engine record goes. Returns the resolved record."""
     root = pathlib.Path(root)
     camp, sdir, mode = load_campaign(root), step_dir(root, 1), str(tips).replace("-", "_")
@@ -399,10 +399,10 @@ def prepare(root, tips="fresh", starts=None, master_uL=None) -> dict:
             raise Refusal("frozen", f"{sdir / 'dispatch.jsonl'} holds {what}: the follow-up files stay as they went to "
                                     f"the robot. {_NS}")
         doc = _main_log(root, camp, intake) if mode == "run_log" else None
-        nope = unbuildable(root, camp)          # OP4-4: why, and the way on (resolve would refuse it too)
+        nope = unbuildable(root, camp)          # why, and the way on (resolve would refuse it too)
         if nope:
             raise Refusal("decision_unbuildable", f"{nope[0].upper()}{nope[1:]}. {_NS}")
-        # round 4 SCI-R4-4, OP4-8: the main run's App values, from the log init recorded; its lift sets the troughs
+        # the main run's App values, from the log init recorded; its lift sets the troughs
         log = _main_log(root, camp, intake, "campaign.json records") if camp["main"].get("run_log") else {}
         params = run_params(log)
         resolved, plan = fp.resolve(main, rec, mode, main_plan_sha256=inputs["plan"]["sha256"],
@@ -439,7 +439,7 @@ def prepare(root, tips="fresh", starts=None, master_uL=None) -> dict:
 
 
 def check(root) -> dict:
-    """engine_record of the prepared protocol (spec 3.6): engine.check as written and at lift 1.5 mm, the engine's
+    """engine_record of the prepared protocol: engine.check as written and at lift 1.5 mm, the engine's
     tip wells against expected_picks, the analysis kept beside it as engine_analysis.json -> engine_check.json."""
     root = pathlib.Path(root)
     camp = load_campaign(root)

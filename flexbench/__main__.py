@@ -111,7 +111,7 @@ def _next_steps(plan: dict, proto_name: str) -> list[str]:
     return [
         f'For the model comparison, follow the <a href="{report.COMPARISON_GUIDE}">comparison guide '
         '(80 &micro;L per well)</a>.',
-        f"For this repository’s <b>100 &micro;L dye example</b>, use <code>protocols/{proto_name}</code> "
+        f"For this repository's <b>100 &micro;L dye example</b>, use <code>protocols/{proto_name}</code> "
         "and film the plate from above and from the side. Before starting, confirm the 8-channel "
         f"1000 uL pipette and its mount, 200 uL filter tips, {labware} (if yours differ, the load names change), "
         "and both camera views. Bench sheet: <code>bench/thursday_dye_run.html</code>.",

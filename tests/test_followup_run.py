@@ -1,8 +1,8 @@
-"""The follow-up robot side (flexbench.followup_run, flexbench.fakeflex): spec section 11, items 1-13, and round 2.
+"""The follow-up robot side (flexbench.followup_run, flexbench.fakeflex).
 
 Offline: the only robot is FakeFlex on 127.0.0.1, and the step records are written by hand in the formats of spec
 section 3 (no engine): resolved.json carries followup_plan.tag_of of itself, as prepare writes it, and journal rows
-are written with followup_io.journal_append only. Test 7 is the kill-and-restart drill of spec 8.3 with a child
+are written with followup_io.journal_append only. Test 7 is the kill-and-restart drill with a child
 process; Killed stands in for a kill inside the test process.
 """
 from __future__ import annotations
@@ -40,11 +40,11 @@ ANALYSIS = {
         ("comment", {"message": "g001 cells: fresh cells into columns 2-4"}), ("pickUpTip", {}),
         ("aspirate", {"volume": 35.0}), ("dispense", {"volume": 35.0}), ("dropTipInPlace", {}))],
     "errors": []}
-REAL = ["--expect-mount", "left", "--expect-lift-mm", "0"]      # real mode with no main run log (round 4 OP4-6)
+REAL = ["--expect-mount", "left", "--expect-lift-mm", "0"]      # real mode with no main run log
 
 
 def make_step(tmp: pathlib.Path, purpose="demo", evidence="fixture", tips="fresh", anchors=("A11", "E11")):
-    """A campaign folder with step-01 ready to upload: hand-written records of spec 3.1, 3.4 and 3.6."""
+    """A campaign folder with step-01 ready to upload: hand-written records."""
     root, fx = tmp / "campaign", evidence == "fixture"
     s1 = root / "step-01"
     s1.mkdir(parents=True)
@@ -113,7 +113,7 @@ def dargs(root, lpc, mode="practice", go=True, ok=None, note="deck matches the s
 
 def ready(capsys, tmp, fake, mode="practice", **kw) -> tuple[pathlib.Path, str, str]:
     """A verified upload and an LPC run (the App's Labware Position Check): (root, protocol id, LPC run id). A
-    measured step's robot has a run history at the upload, as a real robot does (round 4 RS4-1: a real dispatch needs
+    measured step's robot has a run history at the upload, as a real robot does (a real dispatch needs
     a look at the run list that shares a run with the next)."""
     root = make_step(tmp, **kw)
     if kw.get("evidence") == "measured" and not fake.runs:
@@ -145,7 +145,7 @@ class Killed(BaseException):
 
 
 def kill_after_play(m) -> None:
-    """robot start dies right after its play request (round 1 child.py, kill point after_play)."""
+    """robot start dies right after its play request (kill point after_play)."""
     play = robot.send_action
 
     def send_action(c, rid, action):
@@ -166,7 +166,7 @@ def open_without_a_run(capsys, root, fake, lpc, monkeypatch, mode="practice", ex
 
 
 def lag(monkeypatch, hours=3.0) -> None:
-    """The robot's clock runs this many hours behind the computer's (round 1 skew.py)."""
+    """The robot's clock runs this many hours behind the computer's."""
     monkeypatch.setattr(fakeflex, "_now", lambda: (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours))
                         .isoformat(timespec="microseconds"))
 
@@ -271,7 +271,7 @@ def test_real_mode_refusals(tmp_path, fake, capsys):
 
 
 def test_real_mode_takes_mount_and_lift_from_the_main_log(tmp_path, fake, capsys):
-    """Spec 7; round 2 RUN-4 (records-3): the main log is used only while it is the one campaign.json recorded at
+    """the main log is used only while it is the one campaign.json recorded at
     init (sha256 and run id), else bad_campaign before any request."""
     root, pid, _ = ready(capsys, tmp_path, fake, "real", evidence="measured")
     f = "step-00/runs/run-1.json"
@@ -367,7 +367,7 @@ def test_restart_after_dispatch_then_reconcile(tmp_path, fake, capsys):
     assert rid.startswith("fake-run-002-")
     rc, out = cli(capsys, "status", root)
     assert rc == 1 and "OPEN since" in out and "robot start was sent and its outcome was never recorded" in out
-    assert "robot stop --host <robot IP> --run <current run id> --go" in out and f"--run {rid}" not in out  # RS3-5
+    assert "robot stop --host <robot IP> --run <current run id> --go" in out and f"--run {rid}" not in out
     n = len(fake.requests)
     rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc))
     assert rc == 2 and "REFUSED [dispatch_open]" in out and "its outcome was never recorded" in out
@@ -420,7 +420,7 @@ def test_lost_answer_idle_run(tmp_path, fake, capsys):
 
 @pytest.mark.parametrize("case", ["rc2", "system_exit", "failed_look", "new_run"])
 def test_rc2_auto_close_only_without_new_run(tmp_path, fake, capsys, monkeypatch, case):
-    """Spec 8.1.6 and round 2 RUN-8 (C6): robot start rc 2 plus a fresh look with no new run closes the dispatch
+    """robot start rc 2 plus a fresh look with no new run closes the dispatch
     (exit 2), also when robot.main raises SystemExit(2) inside run_robot; a failed look or a new run keeps it open."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
     made = []
@@ -476,7 +476,7 @@ def test_confirm_none_rules(tmp_path, fake, capsys, monkeypatch, case):
 
 @pytest.mark.parametrize("history", ["skew", "cleared"])
 def test_confirm_none_refused_when_start_made_a_run(tmp_path, fake, capsys, monkeypatch, history):
-    """Round 1 RS1, repros skew.py and cleared.py: a REAL dispatch dies right after play; its run ends, then leaves
+    """a REAL dispatch dies right after play; its run ends, then leaves
     the robot's list (25 newer runs with the robot clock 3 h behind, or the run history cleared). The run named in
     start_<dispatch_id>.txt keeps --confirm-none refused, so no second real run of the decision plays."""
     if history == "skew":
@@ -511,7 +511,7 @@ def test_confirm_none_refused_when_start_made_a_run(tmp_path, fake, capsys, monk
 @pytest.mark.parametrize("history", ["skew", "cleared"])
 def test_confirm_none_needs_a_run_listed_before_the_dispatch(tmp_path, fake, capsys, monkeypatch, history):
     """RS1 with no run in the records: once the robot lists none of the runs it listed before the dispatch,
-    --confirm-none is history_rolled_over whatever the clocks and the run count (round 1 needed 20 runs listed and
+    --confirm-none is history_rolled_over whatever the clocks and the run count (an earlier version needed 20 runs listed and
     none made before start_sent by the robot's clock), and no real run plays after it."""
     if history == "skew":
         lag(monkeypatch)
@@ -531,7 +531,7 @@ def test_confirm_none_needs_a_run_listed_before_the_dispatch(tmp_path, fake, cap
 
 @pytest.mark.parametrize("source", ["created_run_id", "new_runs", "printed", "start_txt", "no_runs_before"])
 def test_confirm_none_reads_every_record_of_the_dispatch(tmp_path, fake, capsys, source):
-    """RUN-1 with journal rows from journal_append (RUN-9): a run named by start_returned created_run_id, new_runs or
+    """a run named by start_returned created_run_id, new_runs or
     printed, or by start_<dispatch_id>.txt, gives run_created; a dispatch that recorded no run listed before it
     gives history_rolled_over. Neither hint offers --confirm-none."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
@@ -556,20 +556,20 @@ def test_confirm_none_reads_every_record_of_the_dispatch(tmp_path, fake, capsys,
     rc, out = cli(capsys, "reconcile", root, fake)
     assert rc == 1 and "0 candidates." in out and "If the robot shows no new run of this tag" not in out
     said = (f"the robot listed run {gone} right after this dispatch (robot start did not print it)" if source ==
-            "new_runs" else f"robot start reported run {gone}")         # OP-9: each id with its own source
+            "new_runs" else f"robot start reported run {gone}")         # each id with its own source
     assert (f"{said}; the robot does not list it now" in out) == (code == "run_created"), out
     assert state(root)["open"] and gets_only(fake, n) and creates(fake) == 0
 
 
 def test_status_says_how_robot_start_returned(tmp_path, fake, capsys):
-    """Round 1 RS3: with a start_returned row, status and the dispatch_open refusal say how robot start returned,
+    """with a start_returned row, status and the dispatch_open refusal say how robot start returned,
     not that its outcome was never recorded; the stop command status prints parses as printed."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
     assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
     rid, n = list(fake.runs)[-1], len(fake.requests)
     said = f"robot start returned rc 0, run {rid} created; not reconciled yet"
     rc, out = cli(capsys, "status", root)
-    stop = "python -m flexbench robot stop --host <robot IP> --run <current run id> --go"     # RS3-5: no guessed id
+    stop = "python -m flexbench robot stop --host <robot IP> --run <current run id> --go"     # no guessed id
     assert rc == 1 and said in out and "never recorded" not in out and stop in out and f"--run {rid}" not in out, out
     rc, out = cli(capsys, "dispatch", root, fake, *dargs(root, lpc))
     assert rc == 2 and "REFUSED [dispatch_open]: dispatch " in out and said in out and "never recorded" not in out
@@ -578,7 +578,7 @@ def test_status_says_how_robot_start_returned(tmp_path, fake, capsys):
 
 @pytest.mark.parametrize("change", ["contents", "names", "plan"])
 def test_resolved_must_carry_its_own_tag(tmp_path, fake, capsys, change):
-    """records-2: resolved.json edited after prepare (tips mode plan -> fresh with the tag kept once let a real upload
+    """resolved.json edited after prepare (tips mode plan -> fresh with the tag kept once let a real upload
     and dispatch through), names without the tag, or plan.json with another tag: upload and dispatch refuse bad_json
     and send nothing; reconcile, pull and status go on with a WARNING line."""
 
@@ -612,7 +612,7 @@ def test_resolved_must_carry_its_own_tag(tmp_path, fake, capsys, change):
 
 
 def test_frozen_at_the_first_upload(tmp_path, fake, capsys):
-    """records-8: once the journal holds an upload_sent, upload and dispatch refuse frozen for other protocol bytes,
+    """Once the journal holds an upload_sent, upload and dispatch refuse frozen for other protocol bytes,
     even with an engine record made for them, and send nothing; the same bytes may go again."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
     p = protocol(root)
@@ -632,7 +632,7 @@ def test_frozen_at_the_first_upload(tmp_path, fake, capsys):
 
 
 def test_tips_refusal_on_a_frozen_step(tmp_path, fake, capsys):
-    """RUN-6: once an upload froze the step, tips_unverified_real says to start a new campaign folder with prepare
+    """once an upload froze the step, tips_unverified_real says to start a new campaign folder with prepare
     --tips fresh or --tips operator, not to run prepare again."""
     root = make_step(tmp_path, evidence="measured", tips="plan")
     rc, out = cli(capsys, "upload", root, fake, "--mode", "real")
@@ -649,7 +649,7 @@ def test_tips_refusal_on_a_frozen_step(tmp_path, fake, capsys):
 
 
 def test_no_clean_anchor_is_practice_only(tmp_path, fake, capsys):
-    """PHYS-4: with no clean main anchor left (resolved bridge main_anchor_wells empty) QC cannot bridge the
+    """with no clean main anchor left (resolved bridge main_anchor_wells empty) QC cannot bridge the
     follow-up, so real mode is refused no_clean_anchor before any request; practice goes."""
     root = make_step(tmp_path, evidence="measured", anchors=())
     rc, out = cli(capsys, "upload", root, fake, "--mode", "real")
@@ -663,7 +663,7 @@ def test_no_clean_anchor_is_practice_only(tmp_path, fake, capsys):
 
 
 def test_journal_on_disk_before_each_robot_call(tmp_path, fake, capsys, monkeypatch):
-    """C5: when robot upload runs, the journal on disk ends with upload_sent; when robot start runs, with start_sent."""
+    """when robot upload runs, the journal on disk ends with upload_sent; when robot start runs, with start_sent."""
     root, seen, real = make_step(tmp_path), [], fr.run_robot
 
     def spy(argv, echo=None, **kw):
@@ -687,7 +687,7 @@ def test_journal_rows_carry_the_evidence(tmp_path, fake, capsys, evidence):
 
 
 def test_dispatch_needs_a_verified_upload(tmp_path, capsys):
-    """C8: dispatch before any upload is refused not_uploaded with no request. A robot copy whose protocolName lacks
+    """dispatch before any upload is refused not_uploaded with no request. A robot copy whose protocolName lacks
     the tag: upload exits 1 with verified false, then dispatch is refused not_uploaded."""
     root = make_step(tmp_path / "none")
     with FakeFlex(ANALYSIS).serve() as fake:
@@ -712,7 +712,7 @@ def test_dispatch_needs_a_verified_upload(tmp_path, capsys):
 
 
 def test_lock_and_damaged_journal(tmp_path, fake, capsys, monkeypatch):
-    """C4: while another process holds the step lock, upload, dispatch and reconcile refuse locked and send nothing;
+    """while another process holds the step lock, upload, dispatch and reconcile refuse locked and send nothing;
     a torn journal line makes the robot commands refuse journal_damaged, with nothing sent."""
     up = make_step(tmp_path / "up")
     go, _, lpc = ready(capsys, tmp_path / "go", fake)
@@ -731,7 +731,7 @@ def test_lock_and_damaged_journal(tmp_path, fake, capsys, monkeypatch):
         rc, out = cli(capsys, cmd, up, fake, *extra)
         assert rc == 2 and "REFUSED [journal_damaged]" in out
     assert len(fake.requests) == n
-    did = state(rec)["open"]["dispatch_id"]         # IO-3: a row typed by hand, or a row deleted, is damage too
+    did = state(rec)["open"]["dispatch_id"]         # a row typed by hand, or a row deleted, is damage too
     with open(rec / "step-01" / fio.JOURNAL, "a", encoding="utf-8") as f:   # typed to close the open dispatch
         f.write(json.dumps({"event": "reconciled", "dispatch_id": did, "run_id": None}) + "\n")
     j = go / "step-01" / fio.JOURNAL
@@ -777,16 +777,16 @@ def test_pull(tmp_path, fake, capsys):
     assert len(json.loads(path.read_text())["commands"]["data"]) == len(ANALYSIS["commands"])
 
 
-# ------------------------------------------------------------------ round 3
+# ------------------------------------------------------------------
 def started(root) -> str:
     """The run robot start reported for the newest dispatch."""
     return next(r for r in reversed(rows(root)) if r["event"] == "start_returned")["created_run_id"]
 
 
 def test_upload_hides_robot_start(tmp_path, fake, capsys):
-    """Round 3 RS3-1, OP-6: upload keeps robot.py's own robot start line off the screen and out of the journal (pasted,
+    """upload keeps robot.py's own robot start line off the screen and out of the journal (pasted,
     it plays a run no dispatch journals or guards); its next lines say where the LPC run id comes from and give the
-    dispatch command with the operator code. plan.json's sha256 is journaled with the upload (REC-1)."""
+    dispatch command with the operator code. plan.json's sha256 is journaled with the upload."""
     root = make_step(tmp_path)
     rc, out = cli(capsys, "upload", root, fake, "--mode", "practice", "--wait", 5)
     sent, back = rows(root)
@@ -801,7 +801,7 @@ def test_upload_hides_robot_start(tmp_path, fake, capsys):
 
 
 def test_run_again_ends_the_campaign(tmp_path, fake, capsys):
-    """Round 3 RS3-2, failing closed (round 5): a run of the protocol started outside dispatch (Run again at the
+    """Failing closed: a run of the protocol started outside dispatch (Run again at the
     touchscreen) ends the campaign. The next dispatch refuses it (GET only), plain reconcile says ENDED, nothing can
     record it (no --adopt-run), and once a journaled look saw it (pull's), upload and dispatch refuse with nothing
     sent and status says ENDED."""
@@ -835,7 +835,7 @@ def test_run_again_ends_the_campaign(tmp_path, fake, capsys):
 
 
 def test_start_in_the_app_ends_a_real_campaign(tmp_path, fake, capsys):
-    """Round 3 RS3-2, failing closed (round 5): Start pressed in the App on the LPC run of a real upload plays the
+    """Failing closed: Start pressed in the App on the LPC run of a real upload plays the
     decision with no dispatch. Nothing records it, so the real dispatch refuses it and the decision is not spent."""
     root, pid, lpc = ready(capsys, tmp_path, fake, mode="real", evidence="measured")
     fake.touchscreen(lpc, "start")
@@ -849,7 +849,7 @@ def test_start_in_the_app_ends_a_real_campaign(tmp_path, fake, capsys):
 
 
 def test_real_dispatch_refuses_a_rolled_over_run_list(tmp_path, fake, capsys):
-    """Round 3 RS3-2, failing closed (round 5): a real dispatch whose look at the run list shares no run with the
+    """Failing closed: a real dispatch whose look at the run list shares no run with the
     step's last journaled look is refused (a run of this protocol started since may have dropped off the list), with
     no override: the refusal names a new campaign, and dispatch has no --nothing-ran."""
     root = make_step(tmp_path, evidence="measured")
@@ -875,7 +875,7 @@ def test_real_dispatch_refuses_a_rolled_over_run_list(tmp_path, fake, capsys):
 
 
 def test_a_run_started_in_the_app_after_a_failed_start_keeps_the_dispatch_open(tmp_path, fake, capsys, monkeypatch):
-    """Round 3 RS3-3, failing closed (round 5): robot start made run P and never played it; a new run X of the
+    """Failing closed: robot start made run P and never played it; a new run X of the
     protocol, set up in the App, played. X was started outside this dispatch: no run can close it, so it stays OPEN
     for good (GET only), and reconcile says ENDED."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
@@ -901,7 +901,7 @@ def test_a_run_started_in_the_app_after_a_failed_start_keeps_the_dispatch_open(t
 
 
 def test_two_runs_that_played_keep_the_dispatch_open(tmp_path, fake, capsys):
-    """Round 3 RS3-3, failing closed (round 5): robot start printed run P, which played and ended; Run again then
+    """Failing closed: robot start printed run P, which played and ended; Run again then
     played X. The decision may have played twice: neither run closes the dispatch (played_twice)."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
     assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
@@ -918,7 +918,7 @@ def test_two_runs_that_played_keep_the_dispatch_open(tmp_path, fake, capsys):
 
 @pytest.mark.parametrize("case", ["another_played", "not_started"])
 def test_idle_run_advice(tmp_path, fake, capsys, monkeypatch, case):
-    """Round 3 RS3-4, failing closed (round 5): an idle candidate is always cancelled at the touchscreen, never
+    """Failing closed: an idle candidate is always cancelled at the touchscreen, never
     started there; with another run played first, the dispatch cannot close at all."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
     made = {}
@@ -948,7 +948,7 @@ def test_idle_run_advice(tmp_path, fake, capsys, monkeypatch, case):
 
 
 def test_confirm_warns_when_the_run_lacks_an_offset(tmp_path, fake, capsys, monkeypatch):
-    """Round 3 RS3-4: dispatch journals the LPC run's offsets; a confirmed run that lacks some (robot start kept
+    """dispatch journals the LPC run's offsets; a confirmed run that lacks some (robot start kept
     fewer) gets a WARNING and offsets_missing in its reconciled row, which the report's offsets check fails."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
 
@@ -974,7 +974,7 @@ def test_confirm_warns_when_the_run_lacks_an_offset(tmp_path, fake, capsys, monk
 
 
 def test_plan_json_is_frozen_at_the_first_upload(tmp_path, fake, capsys):
-    """Round 3 REC-1: plan.json is frozen at the first upload as the protocol is: edited and checked again, upload and
+    """plan.json is frozen at the first upload as the protocol is: edited and checked again, upload and
     dispatch refuse it and send nothing."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
     edit(root / "step-01" / "plan.json", lambda p: p.update(note="edited after the upload"))
@@ -988,7 +988,7 @@ def test_plan_json_is_frozen_at_the_first_upload(tmp_path, fake, capsys):
 
 
 def test_open_dispatch_reconciles_without_plan_json(tmp_path, fake, capsys):
-    """Round 3 REC-3 (RUN-3's non-strict branch): with a dispatch open, plan.json deleted, then torn: status and
+    """with a dispatch open, plan.json deleted, then torn: status and
     reconcile go on with a WARNING line (exit 1) and --confirm-run closes the dispatch, while upload and dispatch refuse
     (missing, then bad_json) and send nothing."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
@@ -1014,7 +1014,7 @@ def test_open_dispatch_reconciles_without_plan_json(tmp_path, fake, capsys):
 
 
 def test_a_run_the_robot_no_longer_lists_keeps_the_dispatch_open(tmp_path, fake, capsys):
-    """Round 3 OP-3, failing closed (round 5): once the robot no longer lists the run robot start reported PLAYING,
+    """Failing closed: once the robot no longer lists the run robot start reported PLAYING,
     no record closes the dispatch (no --from-file, no confirm from robot start's report alone): reconcile says ENDED,
     --confirm-run is refused (GET only), and pull waits. The campaign ends there."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
@@ -1038,7 +1038,7 @@ def test_a_run_the_robot_no_longer_lists_keeps_the_dispatch_open(tmp_path, fake,
 
 
 def test_pull_refuses_a_run_the_robot_no_longer_lists(tmp_path, fake, capsys):
-    """Round 5: pull needs the robot to list the reconciled run; once it does not, its log cannot be pulled (GET only,
+    """pull needs the robot to list the reconciled run; once it does not, its log cannot be pulled (GET only,
     nothing journaled), and the report says the run is not pulled."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
     assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
@@ -1055,7 +1055,7 @@ def test_pull_refuses_a_run_the_robot_no_longer_lists(tmp_path, fake, capsys):
 
 @pytest.mark.parametrize("case", ["confirm_none", "rc2", "never_started"])
 def test_one_real_dispatch_per_campaign(tmp_path, fake, capsys, monkeypatch, case):
-    """Round 5: a campaign gets one real dispatch, whatever became of it. robot start made no run (closed with
+    """a campaign gets one real dispatch, whatever became of it. robot start made no run (closed with
     --confirm-none), refused before any POST (closed by itself), or made a run that was cancelled, never started:
     upload and dispatch, practice or real, then refuse real_used with nothing sent, and status names a new campaign."""
     root, pid, lpc = ready(capsys, tmp_path, fake, "real", evidence="measured")
@@ -1110,9 +1110,9 @@ def sheet_campaign(tmp) -> tuple[pathlib.Path, str]:
 
 
 def test_sheet_normal_path_on_the_fake(tmp_path, fake, capsys):
-    """Round 3 OP-5: the sheet's normal path, its commands taken from deck.txt in order with the placeholders filled in,
+    """the sheet's normal path, its commands taken from deck.txt in order with the placeholders filled in,
     runs on the fake robot: upload, robot runs (lists the LPC run), dispatch, reconcile (lists the run: exit 1),
-    --confirm-run, and once the run has ended, pull, then the FIXTURE reads (round 4 OP4-5: as pull's next line)."""
+    --confirm-run, and once the run has ended, pull, then the FIXTURE reads (as pull's next line)."""
     from flexbench import __main__ as flexcli
     from flexbench import followup as fu
     root, text = sheet_campaign(tmp_path)
@@ -1147,7 +1147,7 @@ def test_sheet_normal_path_on_the_fake(tmp_path, fake, capsys):
 
 
 def test_sheet_robot_commands_on_the_fake(tmp_path, fake, capsys):
-    """Round 3 OP-6: the robot commands of the sheet's interrupted steps run on the fake robot while a dispatched run is
+    """the robot commands of the sheet's interrupted steps run on the fake robot while a dispatched run is
     on it (robot status reads GET /instruments): robot stop, robot status, then robot watch saves the stopped run
     (exit 1: the run did not succeed)."""
     from flexbench import __main__ as flexcli
@@ -1170,7 +1170,7 @@ def test_sheet_robot_commands_on_the_fake(tmp_path, fake, capsys):
 
 
 def test_stale_lock_notice(tmp_path, fake, capsys):
-    """Round 3 OP-10: a run.lock left by a killed followup command is taken over with a notice that says what it was
+    """a run.lock left by a killed followup command is taken over with a notice that says what it was
     and that the robot run is not affected."""
     root = make_step(tmp_path)
     (root / "step-01" / "run.lock").write_text("999999\n")
@@ -1180,7 +1180,7 @@ def test_stale_lock_notice(tmp_path, fake, capsys):
 
 
 def test_robot_is_bound_by_serial(tmp_path, fake, capsys, monkeypatch):
-    """Round 3 RS3-6: the step's robot is bound by its serial: the same serial under a new name is a WARNING and goes
+    """the step's robot is bound by its serial: the same serial under a new name is a WARNING and goes
     on; another serial is robot_changed, and with no serial to compare the refusal says to rename it back."""
     root = make_step(tmp_path)
     assert cli(capsys, "upload", root, fake, "--mode", "practice", "--wait", 5)[0] == 0
@@ -1191,7 +1191,7 @@ def test_robot_is_bound_by_serial(tmp_path, fake, capsys, monkeypatch):
             ({"name": "flex-renamed", "robot_serial": None}, 2,
              "is another robot (no serial to compare: if it is the same robot renamed, rename it back): use the first "
              f"robot (serial {fake.serial}) at its address, or start a new campaign folder: python -m flexbench."
-             "followup init"),                                                   # round 4 OP4-4: a way forward
+             "followup init"),                                                   # a way forward
             ({"robot_serial": "FAKE-0002"}, 2, f"REFUSED [robot_changed]: {then}; ")):
         monkeypatch.setattr(fr, "identity", lambda c, ch=change: {**real(c), **ch})
         rc, out = cli(capsys, "upload", root, fake, "--mode", "practice", "--wait", 5)
@@ -1199,7 +1199,7 @@ def test_robot_is_bound_by_serial(tmp_path, fake, capsys, monkeypatch):
 
 
 def test_next_step_after_each_pull(tmp_path, fake, capsys):
-    """Round 3 OP-2, OP-8: pull says what comes next: after a practice run of a step that may still run real, renew
+    """pull says what comes next: after a practice run of a step that may still run real, renew
     the deck and run real; after the real run, the reader_packet line with its run id (status says the same)."""
     root, pid, lpc = ready(capsys, tmp_path, fake, evidence="measured")
     d = shlex.quote(str(root))
@@ -1224,7 +1224,7 @@ def test_next_step_after_each_pull(tmp_path, fake, capsys):
     assert reads in out and reads in cli(capsys, "status", root)[1]
 
 
-# ------------------------------------------------------------------ round 4
+# ------------------------------------------------------------------
 def outside_real_run(capsys, tmp, fake, before=3) -> tuple[pathlib.Path, str, str]:
     """A real upload (the robot lists `before` other runs), then Start in the App on its LPC run, which plays and
     ends: a run of the protocol started outside dispatch. (root, protocol id, that run)."""
@@ -1240,11 +1240,11 @@ def outside_real_run(capsys, tmp, fake, before=3) -> tuple[pathlib.Path, str, st
 
 @pytest.mark.parametrize("case", ["N", "C", "D", "V"])
 def test_real_dispatch_checks_every_look_since_the_first_upload(tmp_path, fake, capsys, case):
-    """Round 4 RS4-1, OP4-3: a run started outside dispatch drops off the robot's 20-run list. N: the sheet's upload
+    """a run started outside dispatch drops off the robot's 20-run list. N: the sheet's upload
     again journals a fresh list; C: the upload saw an empty list; D: a practice dispatch's looks come between. Each
     breaks the chain of looks since the first upload: history_rolled_over. V: a later look journaled the run started
     and it dropped off while the lists still chain: protocol_already_ran from the journal alone, and nothing can
-    record it (round 5)."""
+    record it."""
     root, pid, x = outside_real_run(capsys, tmp_path, fake, 0 if case == "C" else 3)
     other_runs(fake, tmp_path, 16 if case == "V" else 25)
     if case in ("N", "V"):                  # sheet step 1 again: the same bytes; V's upload sees the run
@@ -1272,7 +1272,7 @@ def test_real_dispatch_checks_every_look_since_the_first_upload(tmp_path, fake, 
 
 
 def test_reconcile_warns_where_a_real_dispatch_would_refuse(tmp_path, fake, capsys):
-    """Round 4 RS4-7, OP4-3, failing closed (round 5): plain reconcile with nothing open gives no all-clear when a real
+    """Failing closed: plain reconcile with nothing open gives no all-clear when a real
     dispatch would refuse history_rolled_over, and says there is no override: this campaign makes no real run."""
     root, pid, x = outside_real_run(capsys, tmp_path, fake)
     other_runs(fake, tmp_path, 25)
@@ -1285,7 +1285,7 @@ def test_reconcile_warns_where_a_real_dispatch_would_refuse(tmp_path, fake, caps
 
 
 def test_idle_run_robot_start_did_not_make_is_cancelled(tmp_path, fake, capsys, monkeypatch):
-    """Round 4 RS4-2, round 5: robot start made no run, and the operator set one up in the App with Skip pauses on.
+    """robot start made no run, and the operator set one up in the App with Skip pauses on.
     Reconcile says to cancel it (never start it there); started anyway, it is the one run that played and the
     dispatch's records name no other, so it confirms with WARNINGs and made_by_robot_start false, and the report's
     execution section fails."""
@@ -1306,7 +1306,7 @@ def test_idle_run_robot_start_did_not_make_is_cancelled(tmp_path, fake, capsys, 
 
 
 def test_a_dispatch_whose_run_dropped_off_stays_open(tmp_path, fake, capsys):
-    """Round 4 RS4-3, RS4-4, failing closed (round 5): robot start reported run P PLAYING; P ended and dropped off the
+    """Failing closed: robot start reported run P PLAYING; P ended and dropped off the
     list while a Run again X is still listed: two runs played (played_twice). Once X drops off too, --confirm-none
     cannot close the dispatch (robot start named P) and --confirm-run P is refused (not listed): it stays OPEN."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
@@ -1330,7 +1330,7 @@ def test_a_dispatch_whose_run_dropped_off_stays_open(tmp_path, fake, capsys):
 
 
 def test_spent_and_repeated_decisions_say_what_a_new_campaign_does(tmp_path, fake, capsys):
-    """Round 4 RS4-4, RS4-6, failing closed (round 5): a new campaign from the same main records makes the same
+    """Failing closed: a new campaign from the same main records makes the same
     decision, so the spent refusal says it repeats this follow-up. A Run again on the real deck after the real run is
     never recorded: pull's look ends the campaign, status says ENDED, and the report fails 'played once'."""
     root, pid, lpc = ready(capsys, tmp_path, fake, "real", evidence="measured")
@@ -1356,7 +1356,7 @@ def test_spent_and_repeated_decisions_say_what_a_new_campaign_does(tmp_path, fak
 
 
 def test_failed_practice_run_is_not_followed_by_the_real_run(tmp_path, fake, capsys):
-    """Round 4 RS4-8: after a practice run that failed, pull does not offer the real run: fix the cause and run
+    """after a practice run that failed, pull does not offer the real run: fix the cause and run
     practice again."""
     root, pid, lpc = ready(capsys, tmp_path, fake, evidence="measured")
     assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
@@ -1369,7 +1369,7 @@ def test_failed_practice_run_is_not_followed_by_the_real_run(tmp_path, fake, cap
 
 
 def test_pull_and_upload_see_a_run_started_outside_dispatch(tmp_path, fake, capsys):
-    """Round 4 OP4-2, failing closed (round 5): after the practice run, Run again and Start make a run no dispatch
+    """Failing closed: after the practice run, Run again and Start make a run no dispatch
     checked. pull's look sees it and says ENDED (never to renew the deck); upload then refuses it, nothing sent."""
     root, pid, lpc = ready(capsys, tmp_path, fake, evidence="measured")
     assert cli(capsys, "dispatch", root, fake, *dargs(root, lpc))[0] == 0
@@ -1390,7 +1390,7 @@ def test_pull_and_upload_see_a_run_started_outside_dispatch(tmp_path, fake, caps
 
 
 def test_upload_next_steps_name_what_dispatch_checks(tmp_path, fake, capsys):
-    """Round 4 OP4-6, OP4-8: a real upload without a main run log prints the dispatch line with both flags it needs,
+    """a real upload without a main run log prints the dispatch line with both flags it needs,
     and a real dispatch without the lift refuses lift_unknown; a practice upload says a practice dispatch checks
     neither; a practice dispatch that copies Skip pauses on warns, and its closing line does not wait for a pause.
     With the main run log, upload prints the main run's values."""
@@ -1418,7 +1418,7 @@ def test_upload_next_steps_name_what_dispatch_checks(tmp_path, fake, capsys):
 
 
 def test_dispatch_that_played_nothing_says_now_and_never_started_closes(tmp_path, fake, capsys, monkeypatch):
-    """Round 4 OP4-7: robot start returned rc 1 with its run idle: the closing line says reconcile now; once that run
+    """robot start returned rc 1 with its run idle: the closing line says reconcile now; once that run
     is cancelled, never started, --confirm-run records that nothing ran and allows a new dispatch."""
     root, pid, lpc = ready(capsys, tmp_path, fake)
     made = {}
@@ -1453,7 +1453,7 @@ def troughs_step(tmp, lift=0.0, **kw) -> pathlib.Path:
 
 
 def test_real_dispatch_refuses_troughs_that_run_below_the_tips(tmp_path, fake, capsys):
-    """Round 4 SCI-R4-4: Raise heights lifts the trough tips too. A real dispatch at a lift the trough loads were not
+    """Raise heights lifts the trough tips too. A real dispatch at a lift the trough loads were not
     made for refuses troughs_short before any request, naming the uL each trough needs more and the way on; at the
     lift they were made for it plays. A practice dispatch at such a lift warns."""
     root = troughs_step(tmp_path / "zero")

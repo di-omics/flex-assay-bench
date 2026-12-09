@@ -148,7 +148,7 @@ def _milestone(m: dict) -> str:
                  f'<tr><td>no fault (clean runs)</td><td class="n">{sw["clean_n"]}</td>'
                  f'<td class="n">{sw["clean_n"] - sw["clean_fp"]}</td><td class="n">-</td><td class="n">-</td></tr>'
                  f'</table><p class="small">"Not visible": the miss landed at the pale end of the series, where '
-                 f'the change is smaller than 5 times the reader noise. Measure the camera’s detection limit '
+                 f'the change is smaller than 5 times the reader noise. Measure the detection limit of the camera '
                  f'with a physical dye standard.</p>')
     return "".join(s)
 

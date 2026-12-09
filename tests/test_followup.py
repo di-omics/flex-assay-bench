@@ -1,4 +1,4 @@
-"""The follow-up's plan-side commands (flexbench.followup): spec section 11, test_followup items 1-8, and check.
+"""The follow-up's plan-side commands (flexbench.followup), and check.
 
 Offline and robot-free: FIXTURE campaigns from the simulator, the builtin policies and stub policy commands that
 print one fixed answer. The slow test runs the Opentrons engine through check.
@@ -27,7 +27,7 @@ STARTS = {"t50": ("A2", 5), "t200": ("C1", 2), "t1000": ("C3", 2)}
 
 
 def plan_file(folder: pathlib.Path, reference_only: bool = True) -> pathlib.Path:
-    """The reference-only IP-One 96-well plan of spec 11 as an archived plan file (or the default ip1 plan)."""
+    """The reference-only IP-One 96-well plan as an archived plan file (or the default ip1 plan)."""
     path = folder / ("plan_ref_only_ip1_96.json" if reference_only else "plan_default_ip1_96.json")
     if not path.exists():
         compounds = [Compound("carbachol", "reference", 10.0, 10.0)] if reference_only else []
@@ -214,7 +214,7 @@ def test_prepare_regenerates_until_upload_then_freezes(tmp_path):
     assert fio.read_json(s1 / "resolved.json") == second and fio.read_json(s1 / "plan.json")["followup"]["tag"] == (
         second["tag"])
     assert all(second["tag"] in (s1 / f).read_text() for f in ("deck.txt", second["protocol_file"]))
-    sha12 = fio.sha256_file(s1 / second["protocol_file"])[:12]      # round 2 PLAN-7: the code of the bytes written
+    sha12 = fio.sha256_file(s1 / second["protocol_file"])[:12]      # the code of the bytes written
     assert f"--operator-ok {sha12} --note " in (s1 / "deck.txt").read_text()
     named = fu.prepare(root, tips="operator", starts=STARTS)
     assert named["tips"]["racks"] == first["tips"]["racks"] and named["tips"]["observed"]
@@ -253,7 +253,7 @@ def test_prepare_regenerates_until_upload_then_freezes(tmp_path):
 
 
 def test_prepare_frozen_by_a_journal_row_typed_by_hand(tmp_path):
-    """Round 2 IO-3: a journal line journal_append did not write (here no schema, seq or at) is unreadable, so
+    """a journal line journal_append did not write (here no schema, seq or at) is unreadable, so
     prepare refuses frozen and leaves the files as they are."""
     root = campaign(tmp_path)
     fu.decide(root)
@@ -265,7 +265,7 @@ def test_prepare_frozen_by_a_journal_row_typed_by_hand(tmp_path):
 
 
 def test_deck_code_is_the_code_of_the_protocol_written(tmp_path, monkeypatch):
-    """Round 2 PLAN-7: deck.txt's --operator-ok is sha256[:12] of the protocol bytes prepare wrote, even when a
+    """deck.txt's --operator-ok is sha256[:12] of the protocol bytes prepare wrote, even when a
     second render would give other bytes (here the written file gets one more line)."""
     root = campaign(tmp_path)
     fu.decide(root)
@@ -281,7 +281,7 @@ def test_deck_code_is_the_code_of_the_protocol_written(tmp_path, monkeypatch):
 
 
 def test_prepare_checks_the_decision_record(tmp_path, capsys):
-    """Round 2 FU-1: prepare builds only from decision.json as decide wrote it for this campaign: the same inputs and,
+    """prepare builds only from decision.json as decide wrote it for this campaign: the same inputs and,
     when buildable, the chosen condition choose() gives again (else bad_campaign). A broken record is REFUSED
     [bad_json] with exit 2, never a traceback. Nothing is built either way."""
     root, plan = campaign(tmp_path), plan_file(tmp_path)
@@ -335,7 +335,7 @@ def test_cli_exit_codes(tmp_path, capsys):
     assert fu.main(["prepare", "--dir", str(root), "--tips", "run-log"]) == 2     # no main run log in this campaign
     assert fu.main(["prepare", "--dir", str(root)]) == 2 and fu.main(["check", "--dir", str(root)]) == 2
     out = capsys.readouterr().out
-    assert "REFUSED [tips_no_log]" in out and out.count("REFUSED [decision_unbuildable]") == 2     # round 4 OP4-4
+    assert "REFUSED [tips_no_log]" in out and out.count("REFUSED [decision_unbuildable]") == 2
 
 
 @pytest.mark.slow
@@ -355,14 +355,14 @@ def test_check_keeps_the_engine_record_until_the_protocol_changes(tmp_path):
     assert not (s1 / "engine_check.json").exists() and not (s1 / "engine_analysis.json").exists()
 
 
-# ------------------------------------------------------------------ round 3
+# ------------------------------------------------------------------
 ENGINE_OK = {"ok": True, "pipetting_commands": 2, "tips": {"ok": True, "engine": [], "expected": []},
              "engine": {"ok": True, "engine_commands": 1, "engine_strokes": 1, "twin_strokes": 1, "n_groups": 1,
                         "lift_mm": 1.5, "lift_diffs": []}}
 
 
 def test_decide_and_check_print_the_next_step(tmp_path, capsys, monkeypatch):
-    """Round 3 OP-8: decide and check print their next step, as init and prepare do (check: set the deck by
+    """decide and check print their next step, as init and prepare do (check: set the deck by
     deck.txt, then upload in practice mode)."""
     root, d = campaign(tmp_path), shlex.quote(str(tmp_path / "camp"))
     capsys.readouterr()
@@ -377,7 +377,7 @@ def test_decide_and_check_print_the_next_step(tmp_path, capsys, monkeypatch):
 
 
 def test_check_refuses_a_step_frozen_by_its_first_upload(tmp_path, monkeypatch):
-    """Round 3 REC-1: once a step has an upload, check keeps the engine record of the bytes that went to the robot: a
+    """once a step has an upload, check keeps the engine record of the bytes that went to the robot: a
     protocol or plan.json changed since is refused (frozen) before the engine runs, and the refusal names init."""
     root = campaign(tmp_path)
     fu.decide(root)
@@ -397,7 +397,7 @@ def test_check_refuses_a_step_frozen_by_its_first_upload(tmp_path, monkeypatch):
 
 
 def test_restart_messages_name_init(tmp_path, capsys):
-    """Round 3 OP-4: every 'start a new campaign folder' message names the step that works there: init with this
+    """every 'start a new campaign folder' message names the step that works there: init with this
     campaign's main plan and intake (and main run log), then decide, prepare and check."""
     root = campaign(tmp_path, log=True)
     camp = fio.read_json(root / "campaign.json")
@@ -420,9 +420,9 @@ def test_restart_messages_name_init(tmp_path, capsys):
     assert f"). {new[0].upper()}{new[1:]}. Nothing was sent to the robot.\n" in capsys.readouterr().out
 
 
-# ------------------------------------------------------------------ round 4
+# ------------------------------------------------------------------
 def test_unbuildable_decision_names_the_way_on(tmp_path, capsys):
-    """Round 4 OP4-4: a decision that builds no follow-up: prepare, check, followup_run status and the report each say
+    """a decision that builds no follow-up: prepare, check, followup_run status and the report each say
     so once, with the way on (a new campaign with the same policy decides the same; --policy naive there for another
     decision), never "resolved.json is missing (prepare)"."""
     from flexbench import followup_report as frep
@@ -446,7 +446,7 @@ def test_unbuildable_decision_names_the_way_on(tmp_path, capsys):
 
 
 def test_prepare_loads_the_troughs_for_the_main_runs_lift(tmp_path):
-    """Round 4 SCI-R4-4, OP4-8: with the main run's log (init --main-log), prepare reads its Raise heights: the trough
+    """with the main run's log (init --main-log), prepare reads its Raise heights: the trough
     loads keep 0.5 mm of liquid over the tips at that lift, resolved.json records it, and the deck sheet prints the main
     run's App values instead of asking for them."""
     plan, log = plan_file(tmp_path), tmp_path / "run.json"

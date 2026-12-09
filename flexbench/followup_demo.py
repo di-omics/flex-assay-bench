@@ -1,6 +1,6 @@
 """Offline end-to-end demo of the one-step follow-up, with a kill and a restart: never a robot.
 
-What it is: the drill of spec 8.3 in a new folder, all on this computer, each step checked against what it must
+What it is: the follow-up drill in a new folder, all on this computer, each step checked against what it must
 do. A reference-only IP-One plan and a FIXTURE main plate (simulated counts, fault A10 or --clean), a demo
 campaign, the baseline decision, the follow-up files and their engine check; then, against fakeflex.FakeFlex on
 127.0.0.1: upload, a Labware Position Check stand-in, a dispatch in a child process killed while its play is held,
@@ -35,7 +35,7 @@ from .followup_io import Refusal, journal_read, journal_state, read_json, refuse
 REPO = pathlib.Path(__file__).resolve().parent.parent
 NOTE = "deck matches deck.txt, fresh cells in A3"
 REFERENCE_ONLY = Config(assay="ip1", fmt="96", pipette="p1000",
-                        compounds=[Compound("carbachol", "reference", 10.0, 10.0)])     # the plan of spec 11
+                        compounds=[Compound("carbachol", "reference", 10.0, 10.0)])     # the reference-only plan
 EVENTS = ["upload_sent", "upload_returned", "start_sent", "reconciled", "pulled"]
 VERDICTS = {"software_replay": "PASS", "execution": "FAKE ROBOT (no verdict)", "qc": "FIXTURE (no verdict)"}
 
@@ -103,7 +103,7 @@ def run_demo(out, fault_well="A10", seed=7, fu_seed=11, cells_scale=0.8, log=pri
 
 def _drill(root: pathlib.Path, fake: FakeFlex, sha12: str, child_out: pathlib.Path, step, robot, hosts: list,
            log) -> dict:
-    """Spec 8.3 against the fake: upload, LPC, a killed dispatch, the restart and the reconcile, then pull."""
+    """The kill-and-restart drill against the fake: upload, LPC, a killed dispatch, the restart and the reconcile, then pull."""
     s1, net = step_dir(root, 1), ["--dir", root, "--host", fake.host]
     step("upload (practice)", 0, robot("upload", *net, "--mode", "practice", "--wait", 30)[0])
     lpc = fake.lpc_run(journal_state(journal_read(s1)[0])["upload"]["protocol_id"])

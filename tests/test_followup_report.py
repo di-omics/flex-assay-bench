@@ -1,8 +1,8 @@
-"""The follow-up report (flexbench.followup_report): spec section 11, report tests 1-6, plus each FAIL condition
-of section 2 on its own (spec 4.6) and free text with line breaks on labeled lines (spec I7, 3.8).
+"""The follow-up report (flexbench.followup_report), plus each FAIL condition
+of section 2 on its own and free text with line breaks on labeled lines.
 
 Offline and fast: campaigns come from the plan-side calls (fixture, init, decide, prepare; no engine run). The
-engine record, the journal and the pulled run log are written by hand in the formats of spec section 3. Test 3's
+engine record, the journal and the pulled run log are written by hand in the record formats. Test 3's
 measured-named reads are the simulator's counts rewritten as a plain reader export (new plate ids, no label).
 """
 from __future__ import annotations
@@ -85,7 +85,7 @@ def campaign(tmp: pathlib.Path, fault="A10", measured=False, fu_reads=True, poli
 
 
 def engine_record(root: pathlib.Path) -> None:
-    """engine_check.json of spec 3.6 for the files on disk, ok, as followup check writes it after a clean run."""
+    """engine_check.json for the files on disk, ok, as followup check writes it after a clean run."""
     s1 = root / "step-01"
     res, picks = fio.read_json(s1 / "resolved.json"), fp.expected_picks(fio.read_json(s1 / "plan.json"))
     fio.write_replace(s1 / "engine_check.json", {
@@ -166,7 +166,7 @@ def repull(edit):
 
 def resent(**kv):
     """The journal's start_sent row rewritten with kv, a hand edit the report must not trust. Every row keeps its
-    schema, seq and at on the line its seq names, so the journal still reads clean (IO-3)."""
+    schema, seq and at on the line its seq names, so the journal still reads clean."""
     assert not {"schema", "seq", "at", "event"} & set(kv)
 
     def change(root: pathlib.Path) -> None:
@@ -200,7 +200,7 @@ def plan_tag(root: pathlib.Path) -> None:
 
 
 def tips_plan_called_fresh(root: pathlib.Path) -> None:
-    """Round 1's case: prepare --tips plan and check, then resolved.json edited to say tips fresh (its tag kept)."""
+    """prepare --tips plan and check, then resolved.json edited to say tips fresh (its tag kept)."""
     fu.prepare(root, tips="plan")
     engine_record(root)
     edited("step-01/resolved.json", lambda r: r["tips"].update(mode="fresh"))(root)
@@ -259,7 +259,7 @@ def no_last_dispense(doc: dict) -> None:
 
 
 def hand_row(root: pathlib.Path) -> None:
-    """A row typed by hand (no schema, seq or at): damage, as IO-3 reads it, never a pull to trust."""
+    """A row typed by hand (no schema, seq or at): damage, as the journal reader sees it, never a pull to trust."""
     with open(root / "step-01" / fio.JOURNAL, "a", encoding="utf-8") as f:
         f.write(json.dumps({"event": "pulled", "run_id": RUN, "status": "succeeded", "complete": True}) + "\n")
 
@@ -288,7 +288,7 @@ BAD_RUNS = [        # one change to a passing real run -> section 2's verdict an
                  id="other-protocol-file"),
     pytest.param((resent(protocol_sha256="0" * 64),), "FAIL", {"bytes"}, id="other-bytes-sent"),
     pytest.param((repull(lambda d: d["data"].update(labwareOffsets=d["data"]["labwareOffsets"][:1])),), "FAIL",
-                 {"offsets"}, id="offset-missing"),                  # RS3-4: robot start ran with fewer offsets
+                 {"offsets"}, id="offset-missing"),                  # robot start ran with fewer offsets
     pytest.param((repull(lambda d: d["data"].update(labwareOffsets=[])),), "FAIL", {"offsets"}, id="no-offsets"),
     pytest.param((hand_row,), "FAIL", {"journal"}, id="hand-typed-row"),
     pytest.param((second_dispatch,), "OPEN", set(), id="dispatch-open")]
@@ -345,7 +345,7 @@ def test_fixture_report(tmp_path, capsys):
 
 def test_free_text_lines_stay_labeled(tmp_path, capsys):
     """A policy's rationale and an engine error with line breaks: every line on the console, in deck.txt and in
-    report.txt still starts "[FIXTURE] ", and each finding stays on one line (spec I7, 3.8)."""
+    report.txt still starts "[FIXTURE] ", and each finding stays on one line."""
     why = "Series 1 and 2 disagree at column 10.\nRepeat A10 from a fresh preparation."
     root = campaign(tmp_path, policy_cmd=stub({"call": "handling_error", "suspect_wells": ["A10"],
                                                "exclude_wells": ["A10"], "next": {"type": "repeat", "well": "A10"},
@@ -419,7 +419,7 @@ def real_campaign(tmp_path_factory) -> pathlib.Path:
 
 @pytest.mark.parametrize("changes, verdict, why", BAD_RUNS)
 def test_execution_fail_conditions(real_campaign, tmp_path, changes, verdict, why):
-    """Spec 4.6, section 2: each FAIL condition alone (status, failed commands, pipetting count, parameters and
+    """each FAIL condition alone (status, failed commands, pipetting count, parameters and
     dry_run in a real run, protocol, bytes) and an open dispatch; QC is PASS only while section 2 is PASS (real)."""
     root = tmp_path / "campaign"
     shutil.copytree(real_campaign, root)
@@ -442,7 +442,7 @@ def checked_campaign(tmp_path_factory) -> pathlib.Path:
 
 @pytest.mark.parametrize("change, why, said", SW_EDITS)
 def test_software_replay_single_changes(checked_campaign, tmp_path, change, why, said):
-    """Section 1 binding by binding (REP-1, REP-3): one record changed after check fails the check that binds it, and
+    """Section 1 binding by binding: one record changed after check fails the check that binds it, and
     the resolved check recomputes the tag (tag_of), the protocol names (names_ok) and plan.json's tag."""
     root = tmp_path / "campaign"
     shutil.copytree(checked_campaign, root)
@@ -455,7 +455,7 @@ def test_software_replay_single_changes(checked_campaign, tmp_path, change, why,
 
 @pytest.mark.parametrize("change, why, said", QC_EDITS)
 def test_qc_needs_bound_records(real_campaign, tmp_path, change, why, said):
-    """REP-2: QC PASS needs every record it reads bound to the others; a failure names the record, and the other 2
+    """QC PASS needs every record it reads bound to the others; a failure names the record, and the other 2
     sections keep their own verdicts."""
     root = tmp_path / "campaign"
     shutil.copytree(real_campaign, root)
@@ -468,7 +468,7 @@ def test_qc_needs_bound_records(real_campaign, tmp_path, change, why, said):
 
 
 def test_fixture_followup_reads_label_a_measured_campaign(real_campaign, tmp_path):
-    """Spec I7 and 10 (REP-5): FIXTURE follow-up reads in a measured campaign make the report FIXTURE: no QC verdict,
+    """FIXTURE follow-up reads in a measured campaign make the report FIXTURE: no QC verdict,
     and every report.txt line starts "[FIXTURE] ", even beside a real run's PASS."""
     root = tmp_path / "campaign"
     shutil.copytree(real_campaign, root)
@@ -530,10 +530,10 @@ def test_label_conflict(tmp_path, capsys):
     assert e.value.code == "intake_label_conflict"
 
 
-# ------------------------------------------------------------------ round 3
+# ------------------------------------------------------------------
 @pytest.mark.parametrize("cells, seeds", [((8.0, 5.0), (7, 11)), ((12.0, 12.0), (12, 1012))], ids=["c6", "12x"])
 def test_bridge_groups_must_sit_on_their_standard_curve(tmp_path, cells, seeds):
-    """Round 3 SCI-1: the bridge reads nM off each plate's own standard curve; a bridge group outside IC5..IC95 of its
+    """the bridge reads nM off each plate's own standard curve; a bridge group outside IC5..IC95 of its
     plate's curve, or a clipped well, gives no bridged value (out_of_range) and QC FAIL, where QC used to PASS. The
     demo levels stay inside (test_qc_pass_needs_everything)."""
     root = campaign(tmp_path, measured=True, cells=cells, seeds=seeds)
@@ -548,7 +548,7 @@ def test_bridge_groups_must_sit_on_their_standard_curve(tmp_path, cells, seeds):
 
 
 def test_bridge_range_inside_at_the_demo_levels(real_campaign):
-    """Round 3 SCI-1: at the demo levels each plate's bridge groups sit inside its curve's IC5..IC95."""
+    """at the demo levels each plate's bridge groups sit inside its curve's IC5..IC95."""
     qc = frep.build_report(real_campaign)["qc"]
     b, rng = qc["bridge"], qc["bridge"]["range"]
     assert qc["verdict"] == "PASS" and rng["main"]["out"] == rng["followup"]["out"] == []
@@ -556,7 +556,7 @@ def test_bridge_range_inside_at_the_demo_levels(real_campaign):
 
 
 def test_potency_caveat_off_the_plateau(tmp_path, real_campaign):
-    """Round 3 SCI-2: a condition off the curve's plateau ((F - V_fu) / (R_fu - V_fu) below 0.9) bridges only if the
+    """a condition off the curve's plateau ((F - V_fu) / (R_fu - V_fu) below 0.9) bridges only if the
     follow-up cells keep the main plate's potency, which this plate does not check: the bridge and refit lines say so,
     and report.json carries potency_checked false. A plateau repeat carries no such note."""
     root = campaign(tmp_path, fault=None, measured=True)
@@ -564,7 +564,7 @@ def test_potency_caveat_off_the_plateau(tmp_path, real_campaign):
     real_run(root)
     j, txt = frep.write_report(root)
     b = fio.read_json(j)["qc"]["bridge"]
-    shift = b["potency_shift_IP1_nM"]       # round 4 SCI-R4-5: hill x g(1 - g) x ln 1.4 x (R_main - V_main)
+    shift = b["potency_shift_IP1_nM"]       # hill x g(1 - g) x ln 1.4 x (R_main - V_main)
     caveat = ("; assumes the follow-up cells have the main plate's potency; not checked on this plate (a 1.4-fold "
               f"potency change between days moves this value about {shift:.0f} IP1 nM, "
               f"{100 * shift / b['value_IP1_nM']:.0f} percent)")
@@ -578,7 +578,7 @@ def test_potency_caveat_off_the_plateau(tmp_path, real_campaign):
 
 
 def test_bridged_value_carries_an_interval(real_campaign):
-    """Round 3 SCI-3: the bridged value has an interval from the wells' spread (about 95 percent, first order); with
+    """the bridged value has an interval from the wells' spread (about 95 percent, first order); with
     one clean anchor left (a suspect anchor), the line says so."""
     inp = frep.load_inputs(real_campaign)
     sec = frep.qc_section(inp, frep.execution_section(inp))
@@ -611,7 +611,7 @@ def swapped_after_run(root: pathlib.Path) -> None:
 
 
 def test_plan_json_edited_after_the_run(real_campaign, tmp_path):
-    """Round 3 REC-1: the plan the robot ran is the plan.json of the first upload (sha256 in upload_sent and
+    """the plan the robot ran is the plan.json of the first upload (sha256 in upload_sent and
     start_sent). Edited after the run, checked and read again, section 1 fails its frozen check and QC its records
     bound, where both used to PASS."""
     root = tmp_path / "campaign"
@@ -628,7 +628,7 @@ def test_plan_json_edited_after_the_run(real_campaign, tmp_path):
 
 
 def test_no_data_and_practice_run_hints(real_campaign, tmp_path):
-    """Round 3 OP-2, OP-8: QC NO DATA says how the intake is made (the real run's reads with its run id, or FIXTURE
+    """QC NO DATA says how the intake is made (the real run's reads with its run id, or FIXTURE
     reads); an intake made with a reconciled practice run's id says to make it again from the real run's reads."""
     inp = frep.load_inputs(real_campaign)
     x = copy.deepcopy(inp)
@@ -651,12 +651,12 @@ def test_no_data_and_practice_run_hints(real_campaign, tmp_path):
         "fixture --plan step-01/plan.json --out step-01 --seed <n>)"])
 
 
-# ------------------------------------------------------------------ round 4
+# ------------------------------------------------------------------
 def test_vehicle_wells_at_zero_do_not_fail_a_sound_main_plate(tmp_path):
-    """Round 4 SCI-R4-1: a main plate at 0.5x cells has a basal vehicle near its curve's top, so 2 of its 68 vehicle
+    """a main plate at 0.5x cells has a basal vehicle near its curve's top, so 2 of its 68 vehicle
     wells invert to 0 IP1 while the group mean (13.3) sits inside IC5..IC95 (8.0-1576.6): the vehicle groups fail only
     above 10 percent of their wells at 0 (an anchor, the reference bridge or the condition still fails on one). QC
-    PASS with a window, where round 3 failed 'bridge in range' and left the window unmeasured."""
+    PASS with a window, where an earlier version failed 'bridge in range' and left the window unmeasured."""
     root = campaign(tmp_path, measured=True, cells=(0.5, 0.8), seeds=(10, 11))
     engine_record(root)
     real_run(root)
@@ -673,7 +673,7 @@ def test_vehicle_wells_at_zero_do_not_fail_a_sound_main_plate(tmp_path):
 
 
 def test_condition_above_its_reference_bridge_fails_qc(tmp_path):
-    """Round 4 SCI-R4-2: tubes R and F swapped at the deck: on a mid-curve condition the condition reads about twice
+    """tubes R and F swapped at the deck: on a mid-curve condition the condition reads about twice
     its reference bridge's window and the bridged value would be several times the truth. QC FAILs 'condition vs
     reference bridge' (above 1 + max(0.05, 3 SE)) and names the likely causes, where it used to PASS; unswapped, the
     same plate passes it. The bridge line says the value assumes tube F's concentration."""
@@ -700,7 +700,7 @@ def test_condition_above_its_reference_bridge_fails_qc(tmp_path):
 
 
 def test_interval_takes_a_t_quantile(real_campaign):
-    """Round 4 SCI-R4-3: the interval uses a Welch-Satterthwaite t quantile, not 1.96: small groups (2 anchors, 4
+    """the interval uses a Welch-Satterthwaite t quantile, not 1.96: small groups (2 anchors, 4
     bridge and 4 condition wells) give a few degrees of freedom, so 'about 95 percent' holds in simulation."""
     from scipy import stats
     inp = frep.load_inputs(real_campaign)
@@ -709,9 +709,9 @@ def test_interval_takes_a_t_quantile(real_campaign):
 
 
 def test_potency_caveat_follows_the_computed_shift(real_campaign, monkeypatch):
-    """Round 4 SCI-R4-5: the caveat comes from the computed shift, hill x g(1 - g) x ln 1.4 x (R_main - V_main), when
+    """the caveat comes from the computed shift, hill x g(1 - g) x ln 1.4 x (R_main - V_main), when
     it is over 5 percent of the value, not from g under 0.9: at g 0.895 on this plate (hill about 1.35) the shift is
-    under 5 percent, so no caveat, where round 3 printed its fixed 'about 15 percent'."""
+    under 5 percent, so no caveat, where an earlier version printed its fixed 'about 15 percent'."""
     real = frep.bridge
 
     def at(*a, **kw):
@@ -728,7 +728,7 @@ def test_potency_caveat_follows_the_computed_shift(real_campaign, monkeypatch):
 
 
 def test_execution_fails_a_run_outside_dispatch_and_an_unnamed_run(real_campaign, tmp_path):
-    """Round 4 RS4-6 and RS4-2, failing closed (round 5): a started run of the protocol that a journaled look saw and
+    """Failing closed: a started run of the protocol that a journaled look saw and
     no dispatch made (Run again on the real deck) is never recorded: it is named, and it FAILs 'played once'. A
     confirmed run the dispatch's records do not name FAILs the dispatch check."""
     root = tmp_path / "two"

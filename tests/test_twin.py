@@ -126,7 +126,7 @@ def test_twin_truth_agrees_with_the_dye_checks_own_definition(layout):
 
 
 def test_deep_well_twin_schema(deep_twin, dye_deep_plan):
-    """Schema only. flagged == truth is asserted for Thursday's in-plate layout; in the deep-well
+    """Schema only. flagged == truth is asserted for the in-plate dye layout; in the deep-well
     layout the pale end of a broken series sits near the reader's noise floor, so the check may
     miss a changed well there and flagged == truth is not asserted."""
     _check_schema(deep_twin, dye_deep_plan)

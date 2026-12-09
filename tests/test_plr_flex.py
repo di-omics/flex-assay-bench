@@ -139,7 +139,7 @@ def test_first_and_last_groups_hit_the_plan_wells_and_volumes(key):
 
 
 def test_dye_plate_first_and_last_groups_literally():
-    """The Thursday plan, written out: water into every column, then the last dilution step."""
+    """The dye plan, written out: water into every column, then the last dilution step."""
     calls = P.dry_run(plan_for("dye_plate"), "real")
     col = lambda c: tuple(f"{r}{c}" for r in "ABCDEFGH")   # noqa: E731
     g1 = _liquid(calls, "g001")

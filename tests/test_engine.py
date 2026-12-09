@@ -115,7 +115,7 @@ def test_raised_heights_move_aspirates_and_dispenses_but_the_mix_is_not_compared
 
 def test_the_engines_commands_in_run_log_shape_split_by_step(tmp_path, small_analysis):
     for i, c in enumerate(small_analysis["commands"]):
-        c.update(status="succeeded", startedAt=f"2026-12-10T21:00:{i:02d}Z", completedAt=f"2026-12-10T21:00:{i:02d}.5Z")
+        c.update(status="succeeded", startedAt=f"2026-01-15T21:00:{i:02d}Z", completedAt=f"2026-01-15T21:00:{i:02d}.5Z")
     log = engine.as_run_log(small_analysis, "r1")
     assert log["data"]["id"] == "r1" and log["commands"]["meta"]["totalLength"] == len(small_analysis["commands"])
     assert all("result" not in c for c in log["commands"]["data"])    # robot-server summaries carry none

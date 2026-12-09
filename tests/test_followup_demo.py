@@ -1,7 +1,7 @@
-"""The offline demo and the guards (flexbench.followup_demo): spec section 11, demo tests 1-4.
+"""The offline demo and the guards (flexbench.followup_demo).
 
 1 and 4 are slow: the demo runs the Opentrons engine once and a child process it kills, and the score pin runs
-the 128 held-out bench cases (about 2 minutes). 2 guards the frozen dye race (spec I2), 3 the imports (no side
+the 128 held-out bench cases (about 2 minutes). 2 guards the frozen dye race, 3 the imports (no side
 effects). The only robot is fakeflex.FakeFlex on 127.0.0.1.
 """
 from __future__ import annotations

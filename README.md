@@ -26,7 +26,7 @@ dyed-water serial dilution, so the twin is checked against the robot before any 
 - Every benchmark and RL number here is SIMULATED. Water results and biology results are kept
   apart. Nothing in the repo has run on a robot.
 - Model runs (Claude Fable 5.2 and Opus 5.5, Astra 6.2) are wired in but have not been run.
-- About 1,100 tests (`python -m pytest`); `-m "not slow"` skips the simulator checks.
+- About 1,200 tests (`python -m pytest`); `-m "not slow"` skips the simulator checks.
 
 ## Quick start
 
@@ -50,7 +50,7 @@ built-in policies on 16 simulated IP-One cases and writes `out/report.html`.
 | `python -m flexbench plan ip1` | one plan: deck, loads, volumes, checks |
 | `python -m flexbench bench` | held-out cases, every policy, plus any `--model name=command` |
 | `python -m flexbench ingest` | after the real dye run: run log and plate values vs the plan |
-| `python -m flexbench.reader_packet --help` | join measured IP-One, cAMP or β-arrestin channels to the archived assay plan |
+| `python -m flexbench.reader_packet --help` | join measured IP-One, cAMP or beta-arrestin channels to the archived assay plan |
 | `python -m flexbench robot ...` | Flex HTTP API: status, runs, watch, pull; gated upload and start |
 | `python -m flexbench twin` | export the digital twin's data to `twin/data/` |
 | `python -m flexbench engine-check` | every protocol through the Opentrons engine vs what the twin replays |
@@ -88,13 +88,18 @@ over MCP on stdio, from read-only status and run records to upload and start. Th
 [docs/agent_native_flex.md](docs/agent_native_flex.md):
 
 - the tools talk to a built-in fake robot unless the server is started with `--allow-host`;
+- protocol code runs only inside the operating system's sandbox (`flexbench/sandbox.py`: sandbox-exec on
+  macOS, bwrap on Linux), with no network, no keys and writes only in a private folder; with no sandbox,
+  the tools refuse to run protocol code for a real robot;
 - `flex_upload` and `flex_start` need `protocol_analyze` and `twin_rehearse` to have passed for the
-  exact bytes of the file;
+  exact bytes of the file, and the rehearsal refuses commands the twin does not model (gripper moves,
+  moves to a well, blow-outs, strokes off the well centre, code that runs only on the robot);
 - `flex_start` needs a go token from the operator (`python -m flexbench go issue`), bound to the
   file's sha256, the robot's serial, the mode and an expiry. A token starts 1 run, and no tool can
   issue one;
-- the gate covers tool calls. Controller code runs in the same Python process and could go around
-  it, so on a real robot, run only controllers you have read.
+- the gate covers tool calls. Go tokens are plain files, not signed: any code running as the operator's
+  user, including a controller in the same Python process, can write one or send requests to the robot
+  directly. So on a real robot, run only controllers you have read.
 
 Every run, in the twin or on the robot, writes the same run record (`flexbench/runrecord.py`),
 keyed by plan step (`gNNN`), so a twin replay and a robot run join step by step.
@@ -129,12 +134,15 @@ report --run` writes the results page and the hall card under `out/agentbench/`.
 For each dimension (uL per well, plate CV, reading, seconds, log2 error and replicate CV per
 dilution point, and whether the same commands ran with the same errors), the gap is the twin's
 error divided by the spread of repeat real runs. The twin passes a dimension when the 95% upper
-bound is 1 or less, which takes at least 20 real runs over 3 sessions (`flexbench/gap.py`;
-`gap.runs_needed()` lists the plates). An RL loop tunes the liquid-handling settings as a residual
-on the expert procedure, inside a fixed envelope enforced by plain code (`flexbench/envelope.py`).
-On 7 hidden simulated tasks: expert 0.498, the maker's defaults 0.359, the trained policy 0.581
-(+0.083, 95% interval +0.056 to +0.110). That gain is inside a twin whose physics is assumed until
-real plates are fitted. Details: [docs/rl_bridge.md](docs/rl_bridge.md).
+bound is 1 or less, which takes at least 20 real runs over several sessions (`flexbench/gap.py`;
+`gap.runs_needed()` lists the plates). The session count is still open: with 3 sessions, the session
+bootstrap fails even a perfect simulated twin. An RL loop tunes the liquid-handling settings as a
+residual on my rules, inside a fixed envelope enforced by plain code (`flexbench/envelope.py`). On 7
+hidden simulated tasks: the maker's defaults 0.359, my rules as written 0.498, the settings the
+protocols use 0.580, the trained policy 0.581. Against the protocols' own settings the policy adds
++0.001 (95% interval -0.014 to +0.016): in the twin it learns the push-out cap and the slower flows the
+protocols already have, and nothing more. The twin's physics is assumed until real plates are fitted.
+Details: [docs/rl_bridge.md](docs/rl_bridge.md).
 
 ## Follow-up bench: genuine response or handling error?
 
@@ -262,14 +270,14 @@ the engine's commands as a run log, to check that `ingest` splits them into the 
 shows the twin replays what the robot will be sent. It says nothing about how the liquid behaves,
 or where the labware really sits; the dyed-water run checks those.
 
-## The 100 µL dyed-water protocol
+## The 100 uL dyed-water protocol
 
-A separate model comparison uses its own [80 µL protocol, plate map and scorer](https://github.com/di-omics/ot-flex-automation/tree/c1eecdef59a88e8f8a40e557164a02babb1c1d5a/bench). The commands below are for this repository's 100 µL plate.
+A separate model comparison uses its own [80 uL protocol, plate map and scorer](https://github.com/di-omics/ot-flex-automation/tree/c1eecdef59a88e8f8a40e557164a02babb1c1d5a/bench). The commands below are for this repository's 100 uL plate.
 
 11-point 2-fold dilution of blue food dye in water, 8 replicate rows, a water blank in column 12,
-100 uL per well. Run 1 dilutes in the 96-well plate (`protocols/dye_96_p1000.py`, about 8 min);
+100 uL per well. Run 1 dilutes in the 96-well plate (`protocols/dye_96_p1000.py`, about 8 min in the simulator);
 Run 2 dilutes in a deep-well plate and stamps 100 uL into a read plate
-(`protocols/dye_96_p1000_deepwell.py`, about 11.5 min). A hand-made standard (8 levels made
+(`protocols/dye_96_p1000_deepwell.py`, about 11.5 min in the simulator). A hand-made standard (8 levels made
 directly from the same stock) turns plate values into dye fractions.
 
 What is compared with the plan: timing per step (from the run log), well identity and the

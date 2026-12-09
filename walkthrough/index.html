@@ -57,13 +57,16 @@ own HTTP API, the same one the Opentrons App uses. I wrapped it in agent tools (
 front:</p>
 <ul>
   <li>the agent works against a built-in fake robot unless I start the server pointed at a real one;</li>
+  <li>protocol code runs only inside an operating-system sandbox, with no network, so a file the agent writes
+      cannot reach the robot on its own;</li>
   <li>a protocol goes to the robot only after it passes the Opentrons analyzer and a rehearsal in the twin,
-      byte for byte;</li>
+      byte for byte, and the rehearsal refuses any move the twin does not model;</li>
   <li>a run starts only with a go token I issue for that exact file, robot and mode, once, for a limited
       time.</li>
 </ul>
-<p>Every run, in the twin or on the robot, writes the same run record, keyed by protocol step, so a
-simulated run and a real one line up step by step.</p>
+<p>The gate covers what goes through the tools. Code I run myself can go around it, so on a real robot I
+run only controllers I have read. Every run, in the twin or on the robot, writes the same run record, keyed
+by protocol step, so a simulated run and a real one line up step by step.</p>
 
 <h2>The protocols</h2>
 
@@ -121,8 +124,8 @@ yet.</p>
 <p>The twin is only useful if it matches the robot. I measure the gap as the twin's error divided by the
 spread of repeat real runs, for each of: uL per well, plate CV, log2 error per dilution point, replicate CV,
 seconds per step, and whether the robot ran the same commands and hit the same errors. The twin passes when
-the 95% upper bound of that ratio is 1 or less. That takes at least 20 real runs over 3 sessions. The first
-session is the dyed-water dilution plate.</p>
+the 95% upper bound of that ratio is 1 or less. That takes at least 20 real runs over several sessions. The
+first session is the dyed-water dilution plate.</p>
 
 <h2>Tuning liquid handling</h2>
 
@@ -133,14 +136,17 @@ at the bench: on a plate that should be uniform, low CV; on a serial dilution, t
 low variability across replicate rows.</p>
 
 <table>
-  <tr><th>Settings, 7 hidden tasks (simulated)</th><th>Mean reward</th><th>Against my rules</th></tr>
-  <tr><td>my rules</td><td class="n">0.498</td><td class="n">0</td></tr>
-  <tr><td>Opentrons defaults</td><td class="n">0.359</td><td class="n">-0.139</td></tr>
-  <tr><td>trained policy</td><td class="n">0.581</td><td class="n">+0.083 (95%: +0.056 to +0.110)</td></tr>
+  <tr><th>Settings, 7 hidden tasks (simulated)</th><th>Mean reward</th></tr>
+  <tr><td>Opentrons defaults</td><td class="n">0.359</td></tr>
+  <tr><td>my rules as written</td><td class="n">0.498</td></tr>
+  <tr><td>the settings my protocols use</td><td class="n">0.580</td></tr>
+  <tr><td>trained policy</td><td class="n">0.581</td></tr>
 </table>
 
-<p>That gain lives inside a twin whose physics is assumed. The first real plates decide which parts of it
-hold.</p>
+<p>Most of what the policy gains over my rules as written comes from 2 changes: less push-out and slower flows.
+My protocols already make both by hand. Against them the policy adds +0.001 (95%: -0.014 to +0.016), which is
+nothing, except on the viscous dilution. So the loop works, and the twin as it stands has nothing new to
+teach it. The twin's physics is assumed; real plates have to show it something first.</p>
 
 <h2>What I learned so far</h2>
 <ul>
@@ -148,6 +154,10 @@ hold.</p>
       verifier carries the benchmark.</li>
   <li>A twin needs a ledger of what is measured and what is guessed. Without one, its numbers look better
       than they are.</li>
+  <li>Compare against what you actually run. My first comparison used my rules as written, not as my
+      protocols run them, and made the policy look 0.08 better than it is.</li>
+  <li>Test the pass rule before collecting data. On a simulated perfect twin, my rule failed with the 3
+      sessions I had planned, so the session count is still open.</li>
   <li>The policy keeps pressing on my limits: on 214 of 224 hidden plates the envelope clamped at least one
       of its settings. The twin thinks it can beat my rules by going past them. Only real plates can say
       whether that is true.</li>
@@ -155,7 +165,7 @@ hold.</p>
 
 <h2>Next</h2>
 <p>Run the dyed-water plate on the Flex and fit the twin to it. Then the uniformity and dilution plates over
-3 sessions, to measure the gap. Then the agent drives the robot for real, scored the same way.</p>
+several sessions, to measure the gap. Then the agent drives the robot for real, scored the same way.</p>
 
 <p class="links">
   <a href="https://github.com/di-omics/flex-assay-bench">Repo</a>

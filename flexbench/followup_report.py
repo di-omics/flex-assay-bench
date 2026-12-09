@@ -1,6 +1,6 @@
 """The follow-up report: software replay, actual execution and QC, as 3 sections with their own verdicts.
 
-What it is: a reader of one campaign folder's records (spec 3, 4.6, 9) that writes step-01/report.json and
+What it is: a reader of one campaign folder's records that writes step-01/report.json and
 step-01/report.txt, both rewritten atomically on every run.
 1. SOFTWARE REPLAY, records only: the decision, the resolved follow-up, the plan checks, the engine record and
    the tip wells, each bound by sha256 to the files it names (resolved.json also by its tag, which tag_of gives
@@ -170,7 +170,7 @@ def _picks(plan: dict | None) -> list | None:
 
 # ------------------------------------------------------------------ 1. software replay
 def software_section(inp: dict) -> dict:
-    """Records only (spec 9 item 1); never says a robot ran. FAIL beats NOT DONE, which beats PASS."""
+    """Records only; never says a robot ran. FAIL beats NOT DONE, which beats PASS."""
     D, R, P, E = (_data(inp, k) for k in ("decision", "resolved", "plan", "engine"))
     checks: list[dict] = []
 
@@ -195,7 +195,7 @@ def software_section(inp: dict) -> dict:
             f"{(D.get('packet') or {}).get('packet_sha')}) are the bytes the decision recorded" if not off else
             f"NOT the bytes the decision recorded: {', '.join(off)}")
             + f"; prompt {_s(prompt) if prompt else 'none (builtin policy)'}"))
-    if R is None and D is not None and not D.get("buildable"):     # OP4-4: prepare refuses it; say why and the way on
+    if R is None and D is not None and not D.get("buildable"):     # prepare refuses it; say why and the way on
         checks.append(_check("resolved", None, "none: " + (unbuildable(inp["root"], inp["campaign"]) or
                                                            "this campaign's decision builds no follow-up")))
     elif R is None:
@@ -311,7 +311,7 @@ def _offset_keys(offsets) -> set:
 
 
 def execution_section(inp: dict) -> dict:
-    """From the journal and the pulled run log only (spec 9 item 2), plus the engine record's pipetting count."""
+    """From the journal and the pulled run log only, plus the engine record's pipetting count."""
     j, eng, res = inp["journal"], _data(inp, "engine") or {}, _data(inp, "resolved") or {}
     rows, st = j["rows"], journal_state(j["rows"])
 
@@ -357,7 +357,7 @@ def execution_section(inp: dict) -> dict:
             "no started run is reconciled in this journal (a run started outside followup_run dispatch is never "
             "recorded)"]}
     rid, mode = run.get("run_id"), run.get("mode")
-    if real or others:              # RS4-6: one decision, one started real run, and no run outside dispatch
+    if real or others:              # one decision, one started real run, and no run outside dispatch
         checks.append(_check("played once", len(real) <= 1 and not others, (
             f"the decision played {len(real)} times ({', '.join(real)}); this section reads run {rid}" if len(real) > 1
             else f"run {', '.join(others)} of this protocol also started, outside followup_run dispatch" if others
@@ -409,7 +409,7 @@ def execution_section(inp: dict) -> dict:
                                  "the run ended and the log is complete" if ended else
                                  "the run had not ended or the log is incomplete: pull again once it has ended")
                              + ("" if intact else "; NOT the bytes the journal recorded")))
-    outside = (run.get("seen") or {}).get("made_by_robot_start") is False    # RS4-2
+    outside = (run.get("seen") or {}).get("made_by_robot_start") is False
     if ended:                       # the run's own checks, once it has ended and its log is complete
         checks += [
             _check("status", data.get("status") == "succeeded", f"the run ended {data.get('status')}"),
@@ -533,7 +533,7 @@ def _g_se(xs: list) -> float | None:
 
 def bridge(main_plan, main_resp, decision, fu_plan, fu_resp, bridge_uM, *, main_curve_ok=True, fu_curve_ok=True,
            main_curve=None, fu_curve=None) -> dict:
-    """The condition on the main plate's scale (spec 4.6): y = V_main + (F - V_fu) / (R_fu - V_fu) x (R_main - V_main),
+    """The condition on the main plate's scale: y = V_main + (F - V_fu) / (R_fu - V_fu) x (R_main - V_main),
     R_main from the main plate's clean dose wells at bridge_uM (no suspect or excluded well). value None with a
     reason: std_curve_failed, no_clean_anchor, missing_wells (a group with no response), out_of_range (given both
     plates' standard curves: a bridge group outside IC5..IC95 of its own plate's curve, or clipped) or no_window."""
@@ -630,7 +630,7 @@ def _limit(name: str, v, lo: str | None = None, hi: str | None = None) -> dict:
 
 
 def qc_section(inp: dict, execution: dict) -> dict:
-    """Spec 4.6: NO DATA without a follow-up intake; FIXTURE (no verdict) with fixture evidence (everything still
+    """NO DATA without a follow-up intake; FIXTURE (no verdict) with fixture evidence (everything still
     shown); else PASS when every check holds, records bound among them, FAIL with the failed checks listed."""
     fi, run = inp["intake"], execution.get("run") or {}
     sec = {"verdict": "NO DATA", "intake": None, "limits": dict(QC_LIMITS), "metrics": None, "bridge": None,
