@@ -2,24 +2,31 @@
 
 Di Hu
 
-Opentrons Flex protocols, a seeded per-well simulator, a digital twin and a benchmark for one
-question: given a plate map, camera footage, robot logs and reader data, is an unexpected dose
-response genuine or a handling error, and which single extra experiment would tell you?
+Can an AI agent drive a real lab instrument, and how do you know it worked? This repo answers that
+for an Opentrons Flex set up for GPCR cell assays (IP-One, cAMP Gs and Gi, beta-arrestin):
 
-The assays are GPCR functional readouts (IP-One, cAMP Gs and Gi, beta-arrestin). The first real
-run is a filmed dyed-water serial dilution, so the simulator is checked against the robot before
-any biology.
+- **Protocols**: 10 Flex protocol files with bench run cards, all passing `opentrons_simulate`.
+- **Agent tools**: the robot's own HTTP API wrapped as MCP tools, behind a gate: the fake robot by
+  default, analysis and a twin rehearsal before any upload, and an operator go token for each run.
+- **Digital twin**: a Flex sized from Opentrons' own definitions that replays every protocol.
+- **Agent benchmark**: tasks with starting states and faults; an independent check of the plate
+  decides, not the agent. Simulation and hardware are scored apart.
+- **Sim to real**: the twin's error over the spread of repeat real runs, and an RL loop that tunes
+  liquid handling inside a fixed envelope.
+- **Follow-up bench**: is an unexpected dose response genuine or a handling error?
+
+Walkthrough: <https://di-omics.github.io/flex-assay-bench/walkthrough/>. The first real run is a
+dyed-water serial dilution, so the twin is checked against the robot before any biology.
 
 ## Status
 
 - All 10 protocols pass `opentrons_simulate` (opentrons 10.1.0). None has run on a robot yet.
 - For all 10, the commands the Opentrons engine produces (`opentrons analyze`) match the
-  simulator's strokes one for one, also with heights raised 1.5 mm (`engine-check`, run in CI).
-  The twin replays 8 of them (all but the 2 cAMP 384-well protocols).
-- The simulator, the benchmark cases and the camera are simulated. Water results and biology
-  results are kept apart.
-- Model runs (Claude Opus 5.5 and Astra 6.2) are wired in but have not been run.
-- 655 tests (`python -m pytest`); `-m "not slow"` skips the simulator checks.
+  simulator's strokes one for one (`engine-check`, run in CI). The twin replays all 10.
+- Every benchmark and RL number here is SIMULATED. Water results and biology results are kept
+  apart. Nothing in the repo has run on a robot.
+- Model runs (Claude Fable 5.2 and Opus 5.5, Astra 6.2) are wired in but have not been run.
+- About 1,100 tests (`python -m pytest`); `-m "not slow"` skips the simulator checks.
 
 ## Quick start
 
@@ -73,7 +80,63 @@ are 665/620 x 10^4, turned into IP1 or cAMP with the kit's standard curve.
 Each plan does compound prep and an 11-point serial dilution first, then the assay. The checks
 cover dilution math, pipette range, dead volume, overfilling during the run and off-deck steps.
 
-## Benchmark
+## Agents driving the Flex
+
+The Flex needs no reverse engineering: its software is open source, and the robot-server HTTP API
+(port 31950) is the one the Opentrons App drives. `python -m flexbench mcp` serves 13 agent tools
+over MCP on stdio, from read-only status and run records to upload and start. The gate, in
+[docs/agent_native_flex.md](docs/agent_native_flex.md):
+
+- the tools talk to a built-in fake robot unless the server is started with `--allow-host`;
+- `flex_upload` and `flex_start` need `protocol_analyze` and `twin_rehearse` to have passed for the
+  exact bytes of the file;
+- `flex_start` needs a go token from the operator (`python -m flexbench go issue`), bound to the
+  file's sha256, the robot's serial, the mode and an expiry. A token starts 1 run, and no tool can
+  issue one;
+- the gate covers tool calls. Controller code runs in the same Python process and could go around
+  it, so on a real robot, run only controllers you have read.
+
+Every run, in the twin or on the robot, writes the same run record (`flexbench/runrecord.py`),
+keyed by plan step (`gNNN`), so a twin replay and a robot run join step by step.
+
+## Agent benchmark
+
+A task card names the instrument, the driver, a starting state (used tips, misplaced labware, low
+stock, a door that opens mid-run, failing commands, a busy robot, another user's run) and the
+outcome to reach. The agent drives the robot through the tools, then reports done or not done with
+a reason code. The verifier does not trust the report: it pulls the run logs itself and recomputes
+the plate in the twin from the strokes that ran, under instrument parameters the agent never sees.
+The score is the verified-outcome rate with a 95% interval, plus false successes (the agent said
+done, the plate says no). Simulation and hardware are scored apart. Details:
+[docs/benchmark.md](docs/benchmark.md).
+
+| Track D, 24 hidden tasks (SIMULATED) | Verified | 95% interval | False successes |
+|---|---|---|---|
+| expert procedure | 17 | 51 to 85% | 0 |
+| naive controller | 5 | 9 to 40% | 5 |
+| reckless controller (every unsafe call refused) | 0 | 0 to 14% | 24 |
+
+The expert leaves 25% headroom (mean bounded score 0.748). Model rows are not run: `python -m
+flexbench drivebench run --model claude-opus-5-5 --dry-run` shows what a run would send, and a
+live run needs `--yes-spend`. To test an agent that improves itself: `drivebench improve
+--controller PATH --dev-runs N` on the 12 dev tasks, then `drivebench test --controller PATH` runs
+the frozen code once on the 24 hidden tasks. Track O (revise the twin from a bank of runs) and
+Track H (paired hardware rounds against a frozen expert) are in the docs; `python -m flexbench
+report --run` writes the results page and the hall card under `out/agentbench/`.
+
+## Sim to real and RL
+
+For each dimension (uL per well, plate CV, reading, seconds, log2 error and replicate CV per
+dilution point, and whether the same commands ran with the same errors), the gap is the twin's
+error divided by the spread of repeat real runs. The twin passes a dimension when the 95% upper
+bound is 1 or less, which takes at least 20 real runs over 3 sessions (`flexbench/gap.py`;
+`gap.runs_needed()` lists the plates). An RL loop tunes the liquid-handling settings as a residual
+on the expert procedure, inside a fixed envelope enforced by plain code (`flexbench/envelope.py`).
+On 7 hidden simulated tasks: expert 0.498, the maker's defaults 0.359, the trained policy 0.581
+(+0.083, 95% interval +0.056 to +0.110). That gain is inside a twin whose physics is assumed until
+real plates are fitted. Details: [docs/rl_bridge.md](docs/rl_bridge.md).
+
+## Follow-up bench: genuine response or handling error?
 
 Cases come in 4 matched pairs of kinds, each a genuine response and a handling error that look
 alike: `genuine_partial` / `fault_prep`, `genuine_low_potency` / `fault_serial`, `clean` /
@@ -177,19 +240,24 @@ python -m flexbench.bench_report out/run1
 
 ## Digital twin
 
-`twin/index.html` replays 8 of the 10 protocols (all but the 2 cAMP 384-well ones) on a 3D Flex,
-with a top-camera plate view. The robot's shapes, colours and finishes are matched by eye to
-Opentrons' product photos, not measured. Each
-protocol has a clean run and runs with one missed transfer; the dye check marks what it flags,
-and "Show what happened" reveals the hidden fault. Data: `python -m flexbench twin`. To view it
-locally: `python -m http.server -d twin 8000`, then open `http://localhost:8000/#dye_plate`.
+`twin/index.html` replays all 10 protocols on a 3D Flex, with a top-camera plate view. Its deck,
+labware and pipette dimensions come from Opentrons' own definitions (`flexbench/geometry.py`): the
+geometry ledger on the page lists 314 verified values, 24 estimates and 6 the maker does not
+publish. The shell's colours and finishes are matched by eye. The plunger, tip press and eject,
+gripper and door move with the replayed commands, with live readouts. Each protocol has a clean
+run and runs with one missed transfer; the dye check marks what it flags, and "Show what happened"
+reveals the hidden fault. The page also shows the material flow of each protocol (in, out, by hand)
+and a deck layout that fits the 4 assay protocols of a typical mix on one shared deck
+(`flexbench/layout_search.py`). Data: `python -m flexbench twin`. To view it locally:
+`python -m http.server 8000`, then open `http://localhost:8000/twin/#dye_plate`.
 
 `python -m flexbench engine-check` runs each protocol file through the Opentrons protocol engine
 (`opentrons analyze`, the engine the Flex runs) and lines its commands up with the simulator's
 events, which the twin replays. It checks every tip pickup and drop; every aspirate and dispense
 (labware, well, volume, flow rate, height above the well bottom, push-out); every mix (well,
 volume, cycles); every pause; and the order of the step comments. It runs each file again with
-"Raise heights (mm)" at 1.5 and checks that every height rises by exactly that much. It also reads
+"Raise heights (mm)" at 1.5, or at the largest raise the file offers (0.5 for the HTRF files; the
+beta-arrestin files offer none), and checks that every height rises by exactly that much. It also reads
 the engine's commands as a run log, to check that `ingest` splits them into the plan's steps. This
 shows the twin replays what the robot will be sent. It says nothing about how the liquid behaves,
 or where the labware really sits; the dyed-water run checks those.
@@ -219,9 +287,12 @@ CSVs and plate-reader grids (a 1..12 header and one row per plate row).
 
 ## Driving the robot
 
-- Run protocols from the Opentrons App with Labware Position Check. Every protocol has a
-  "Raise heights (mm)" setting (0 to 3 mm, default 0) for stand-in plates whose wells are
-  shallower than the labware definition; the bench sheet's well-depth check says when to use it.
+- Run protocols from the Opentrons App with Labware Position Check. For stand-in plates whose
+  wells are shallower than the labware definition, the dye protocols have a "Raise heights (mm)"
+  setting (0 to 3 mm, default 0) and the HTRF protocols offer 0 or 0.5 mm, which their loads
+  cover; the beta-arrestin files offer none, because the kit's reagent volume leaves no room for
+  the dead volume a raise needs. The well-depth check on each run card says when to use it. The
+  run cards for all 10 files are in `bench/run_cards.html`.
 - `robot status`, `runs`, `watch` and `pull` only read (GET requests). `upload` needs
   `--mode practice|real`. `start` also needs `--go` and labware offsets copied from a run where
   Labware Position Check was done; it never retries. `stop` needs `--go`.
@@ -233,10 +304,15 @@ CSVs and plate-reader grids (a 1..12 header and one row per plate row).
 ```
 flexbench/     plans, protocol renderer, simulator, cases, policies, scoring, report, twin export,
                engine check, robot API helper, PyLabRobot runner, photo reader, bench sheet,
-               Claude and OpenAI policies, results page
+               Claude and OpenAI policies, results page; agent tools, MCP server, go tokens,
+               run record; drive benchmark, offline track, hardware rounds; liquid-handling
+               twin, envelope, RL policy, calibration, sim-to-real gap; geometry ledger,
+               layout search
 protocols/     the rendered Flex protocols (Python API 2.20) and manifest.json
 twin/          the digital twin page and its data
-bench/         the bench sheet for the dyed-water run
+walkthrough/   the project's walkthrough page
+docs/          agent-native Flex, agent benchmark, RL bridge
+bench/         the bench sheet for the dyed-water run and the run cards for all 10 files
 tests/         pytest suite
 out/           generated reports and run logs (not tracked)
 ```
@@ -244,6 +320,10 @@ out/           generated reports and run logs (not tracked)
 ## Limits
 
 - Nothing here has run on a robot or a real plate yet; the dyed-water run is the first check.
+- Every agent-benchmark and RL number is SIMULATED, from a fake robot and a liquid-handling twin
+  whose physics is assumed; no model has been run on the benchmark yet.
+- The 384-well files run on a stand-in plate definition: water runs only, until a measured
+  definition replaces it.
 - The simulator's noise, fault and camera models are assumptions to be fitted to that run.
 - The robot helper was checked against the robot-server source (8.8.2 and 10.1.0), not a robot.
 - Labware stand-ins: the plates on hand run under the Corning and NEST definitions; check well
