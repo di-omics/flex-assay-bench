@@ -121,3 +121,17 @@ def test_as_a_flexbench_subcommand(tmp_path, capsys):
     go.add_parser(ap.add_subparsers(dest="cmd", required=True))
     a = ap.parse_args(["go", "list", "--go-dir", str(tmp_path / "go"), "--json"])
     assert a.fn(a) == 0 and json.loads(capsys.readouterr().out)["active"] == []
+
+
+def test_revoke_during_a_start_attempt_sticks(tmp_path):
+    """The operator revokes while a start attempt holds the token: if the attempt sends nothing, the token stays
+    revoked instead of coming back."""
+    fake = FakeFlex(serial="FAKE-0042")
+    with fake.serve():
+        t = issue(fake, tmp_path / "go")
+    assert go.consume(tmp_path / "go", t, {"at": "now"})
+    if True:
+        r = go.revoke(tmp_path / "go", t["id"])
+        assert "start attempt" in r["note"]
+        go.restore(tmp_path / "go", t)
+        assert go.load(tmp_path / "go", t["id"])[1] == "revoked" and not go.tokens(tmp_path / "go", "active")

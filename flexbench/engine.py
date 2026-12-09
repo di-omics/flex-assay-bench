@@ -35,15 +35,24 @@ LIFT_CHECK_MM = 1.5
 ND = 3   # decimals compared (volumes in uL, heights in mm, flow rates in uL/s)
 
 
-def analyze(path, rtp: dict | None = None, timeout: float = 600.0) -> dict:
-    """`opentrons analyze` on one protocol file (run-time parameter values in rtp); raises on any error."""
+def analyze(path, rtp: dict | None = None, timeout: float = 600.0, sandbox_dir=None) -> dict:
+    """`opentrons analyze` on one protocol file (run-time parameter values in rtp); raises on any error. With
+    sandbox_dir, the child runs in flexbench.sandbox (no network, writes only in sandbox_dir, no keys in its
+    environment); RuntimeError if this computer has no sandbox."""
     path = pathlib.Path(path)
     with tempfile.TemporaryDirectory() as td:
-        out = pathlib.Path(td) / "analysis.json"
+        out = pathlib.Path(sandbox_dir if sandbox_dir is not None else td) / "analysis.json"
         cmd = [sys.executable, "-m", "opentrons.cli", "analyze", "--json-output", str(out)]
         if rtp:
             cmd += ["--rtp-values", json.dumps(rtp)]
-        r = subprocess.run(cmd + [str(path)], capture_output=True, text=True, timeout=timeout)
+        cmd, kw = cmd + [str(path)], {}
+        if sandbox_dir is not None:
+            from . import sandbox
+            cmd = sandbox.wrap(cmd, sandbox_dir)
+            if cmd is None:
+                raise RuntimeError("no sandbox on this computer (sandbox-exec or bwrap) to run protocol code in")
+            kw = {"env": sandbox.child_env(sandbox_dir), "cwd": str(sandbox_dir)}
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **kw)
         if r.returncode != 0 or not out.exists():
             raise RuntimeError(f"opentrons analyze failed on {path.name}: {(r.stderr or r.stdout)[-800:]}")
         a = json.loads(out.read_text())

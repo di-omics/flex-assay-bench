@@ -38,11 +38,20 @@ def ot_version() -> str:
         return "not installed"
 
 
-def simulate(path: pathlib.Path, timeout: float = 300.0) -> dict:
+def simulate(path: pathlib.Path, timeout: float = 300.0, sandbox_dir=None) -> dict:
+    """opentrons_simulate on one file. With sandbox_dir, the child runs in flexbench.sandbox (no network, writes
+    only in sandbox_dir, no keys in its environment); RuntimeError if this computer has no sandbox."""
     exe = _simulator()
     if not exe:
         return {"ok": None, "summary": "skipped (opentrons_simulate not installed)"}
-    r = subprocess.run([exe, str(path)], capture_output=True, text=True, timeout=timeout)
+    cmd, kw = [exe, str(path)], {}
+    if sandbox_dir is not None:
+        from . import sandbox
+        cmd = sandbox.wrap(cmd, sandbox_dir)
+        if cmd is None:
+            raise RuntimeError("no sandbox on this computer (sandbox-exec or bwrap) to run protocol code in")
+        kw = {"env": sandbox.child_env(sandbox_dir), "cwd": str(sandbox_dir)}
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **kw)
     lines = [ln for ln in r.stdout.splitlines() if ln.strip()]
     if r.returncode == 0:
         return {"ok": True, "summary": f"passed ({len(lines)} steps, opentrons {ot_version()})", "lines": len(lines)}

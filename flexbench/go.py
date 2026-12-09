@@ -181,11 +181,16 @@ def consume(go_dir, token: dict, info: dict) -> bool:
 
 
 def restore(go_dir, token: dict) -> None:
-    """Put back a token whose start sent nothing to the robot."""
+    """Put back a token whose start sent nothing to the robot, unless the operator revoked it meanwhile."""
     d = folder(go_dir)
-    src = d / "used" / f"{token['id']}.json"
+    src, revoked = d / "used" / f"{token['id']}.json", d / "revoked" / f"{token['id']}.json"
+    if revoked.exists():
+        src.unlink(missing_ok=True)
+        return
     _write(src, {k: v for k, v in token.items() if k != "used"})
     os.rename(src, d / f"{token['id']}.json")
+    if revoked.exists():                 # revoked between the check and the move: it stays revoked
+        (d / f"{token['id']}.json").unlink(missing_ok=True)
 
 
 def mark_used(go_dir, token_id: str, info: dict) -> None:
@@ -196,16 +201,26 @@ def mark_used(go_dir, token_id: str, info: dict) -> None:
 
 
 def revoke(go_dir, token_id: str, now: float | None = None) -> dict:
-    t, state = load(go_dir, token_id)
-    if t is None:
-        raise GoError("no_token", f"no go token {token_id}")
-    if state != "active":
-        raise GoError(f"token_{state}", f"go token {token_id} was {state} already")
+    """Revoke an active token. A token a start attempt holds (in used/ with no run yet) is revoked too: if that
+    attempt sends nothing, restore() leaves it revoked instead of putting it back."""
     d = folder(go_dir)
-    os.rename(d / f"{token_id}.json", d / "revoked" / f"{token_id}.json")
-    t["revoked_at"] = _iso(time.time() if now is None else now)
-    _write(d / "revoked" / f"{token_id}.json", t)
-    return t
+    for _ in range(3):                  # a start may move the file between the read and the move
+        t, state = load(go_dir, token_id)
+        if t is None:
+            raise GoError("no_token", f"no go token {token_id}")
+        t = {**t, "revoked_at": _iso(time.time() if now is None else now)}
+        if state == "used" and "run_id" not in (t.get("used") or {}):
+            _write(d / "revoked" / f"{token_id}.json", {k: v for k, v in t.items() if k != "used"})
+            return {**t, "note": "a start attempt was holding it; if that attempt sends nothing, it stays revoked"}
+        if state != "active":
+            raise GoError(f"token_{state}", f"go token {token_id} was {state} already")
+        try:
+            os.rename(d / f"{token_id}.json", d / "revoked" / f"{token_id}.json")
+        except FileNotFoundError:
+            continue
+        _write(d / "revoked" / f"{token_id}.json", t)
+        return t
+    raise GoError("busy", f"go token {token_id} kept changing while it was being revoked; run revoke again")
 
 
 # ------------------------------------------------------------------ command line
@@ -251,7 +266,8 @@ def _cmd_revoke(a) -> int:
     except GoError as e:
         print(f"REFUSED: {e.message}")
         return 2
-    print(f"revoked {t['id']} ({t['protocol_name']}, {t['mode']}, robot {t['robot_serial']})")
+    print(f"revoked {t['id']} ({t['protocol_name']}, {t['mode']}, robot {t['robot_serial']})"
+          + (f": {t['note']}" if t.get("note") else ""))
     return 0
 
 

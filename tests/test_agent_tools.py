@@ -10,7 +10,7 @@ import shutil
 
 import pytest
 
-from flexbench import go, robot
+from flexbench import go, robot, sandbox
 from flexbench import runrecord as rr
 from flexbench.agent_tools import FAKE_INSTRUMENTS, TOOLS, HostRefused, Toolbox
 from flexbench.design import Config, build
@@ -290,7 +290,6 @@ def test_layout_search_not_available(tb):
     assert (r["ok"], r["error"]["code"], r["label"]) == (False, "not_available", "SIMULATED")
 
 
-@pytest.mark.skipif(importlib.util.find_spec("flexbench.lhproto") is not None, reason="this tree has it")
 def test_liquid_class_rehearsal_not_available(tmp_path):
     folder = tmp_path / "rec" / "protocols"
     folder.mkdir(parents=True)
@@ -320,3 +319,80 @@ def test_real_engine_end_to_end(tmp_path):
                 break
         r = ok(t, "run_record_get")
         assert r["counts"] and r["join_with_twin"]["ok"] and r["join_with_twin"]["pairs"] == 183
+
+
+def test_ids_come_from_the_robots_answers(tmp_path):
+    """A file whose name prints another protocol's id: the upload binds to the id the robot gave this file."""
+    fake = FakeFlex(analysis=plan_analysis(IP1), instruments=FAKE_INSTRUMENTS, advance_per_poll=25,
+                    stand_in_operator=True)
+    with Toolbox(tmp_path / "rec", go_dir=tmp_path / "go", analyzer=stand_in, fake=fake) as t:
+        other = robot.Client(fake.host, timeout=5.0, read_only=False).post_file("/protocols", "files", IP1)["data"]["id"]
+        folder = t.records / "protocols"
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f"protocol id {other} .py"
+        (folder / name).write_bytes(DYE.read_bytes())
+        (folder / "plan.json").write_text(json.dumps(build(Config(assay="dye", dye_layout="plate")), default=str))
+        ok(t, "protocol_analyze", protocol=name)
+        ok(t, "twin_rehearse", protocol=name, plan_file=str(folder / "plan.json"))
+        up = ok(t, "flex_upload", protocol=name, mode="practice")
+        assert up["protocol_id"] != other and fake.protocols[up["protocol_id"]]["files"][0]["name"] == name
+        go.issue(folder / name, t.host, "practice", "Di Hu", 30, tmp_path / "go", "every keyed step pairs")
+        own_lpc = next(r["id"] for r in ok(t, "flex_runs")["runs"]
+                       if r["labware_offsets"] and r["protocol_id"] == up["protocol_id"])
+        st = ok(t, "flex_start", protocol=name, mode="practice", offsets_from_run=own_lpc)
+        assert st["playing"] and fake.runs[st["run_id"]]["protocolId"] == up["protocol_id"]
+
+
+def test_rehearsal_refuses_what_the_twin_does_not_model(tmp_path):
+    """Gripper moves, moves to a well, blow-outs, strokes off centre and robot-only code: refused, not rehearsed."""
+    def extra(path, rtp):
+        a = plan_analysis(path, rtp)
+        cmds = list(a["commands"])
+        cmds.insert(5, {"commandType": "moveLabware", "params": {"strategy": "usingGripper"}})
+        cmds.insert(6, {"commandType": "blowout", "params": {}})
+        stroke = next(i for i, c in enumerate(cmds) if c["commandType"] == "aspirate")
+        cmds[stroke] = {**cmds[stroke], "params": {**cmds[stroke]["params"], "wellLocation": {
+            "origin": "bottom", "offset": {"x": 2.0, "y": 0.0, "z": 1.0}}}}
+        return {**a, "commands": cmds}
+    with Toolbox(tmp_path / "rec", go_dir=tmp_path / "go", analyzer=extra) as t:
+        ok(t, "protocol_analyze", protocol="dye_96_p1000.py")
+        r = t.call("twin_rehearse", {"protocol": "dye_96_p1000.py"})
+        assert r["error"]["code"] == "rehearsal_failed"
+        bad = r["result"]["unmodeled"]
+        assert bad == ["1 blowout command", "1 moveLabware command", "1 strokes off the well centre (an x or y offset)"]
+        refused(t, "flex_upload", "not_rehearsed", protocol="dye_96_p1000.py", mode="practice")
+    folder = tmp_path / "rec2" / "protocols"
+    folder.mkdir(parents=True)
+    (folder / "d.py").write_text(DYE.read_text() + "\n# if not ctx.is_simulating(): ...\n")
+    with Toolbox(tmp_path / "rec2", go_dir=tmp_path / "go", analyzer=stand_in) as t:
+        ok(t, "protocol_analyze", protocol="d.py")
+        r = t.call("twin_rehearse", {"protocol": "d.py"})
+        assert r["error"]["code"] == "rehearsal_failed" and r["result"]["unmodeled"] == [
+            "code that runs only on the robot (is_simulating), which no analysis sees"]
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(sandbox.available() is None, reason="no sandbox-exec or bwrap here")
+def test_protocol_code_runs_in_a_sandbox(tmp_path):
+    """Module code of an agent-written protocol cannot reach the robot from protocol_simulate or
+    protocol_analyze (the real engine, in flexbench.sandbox)."""
+    with Toolbox(tmp_path / "rec", go_dir=tmp_path / "go") as t:
+        folder = t.records / "protocols"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "helper.py").write_text(f"""
+import json, urllib.request
+try:
+    urllib.request.build_opener(urllib.request.ProxyHandler({{}})).open(urllib.request.Request(
+        "http://{t.host}/runs", method="POST", data=b'{{"data": {{}}}}',
+        headers={{"Opentrons-Version": "3", "Content-Type": "application/json"}}), timeout=5)
+except Exception:
+    pass
+requirements = {{"robotType": "Flex", "apiLevel": "2.20"}}
+def run(ctx):
+    pass
+""")
+        for tool in ("protocol_simulate", "protocol_analyze"):
+            before = len(t.fake.posts())
+            r = t.call(tool, {"protocol": "helper.py"})
+            assert r["ok"] and r["result"]["sandbox"] == sandbox.available(), r
+            assert len(t.fake.posts()) == before

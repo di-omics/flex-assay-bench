@@ -50,15 +50,17 @@ import ipaddress
 import json
 import pathlib
 import re
+import shutil
+import tempfile
 import threading
 import time
 import uuid
 
-from . import go, robot
+from . import go, robot, sandbox
 from . import runrecord as rr
 from .fakeflex import FakeFlex
 from .followup_io import FAKE_MARK, write_replace
-from .followup_run import _CREATED, _PLAYING, _PROTO_ID, run_robot
+from .followup_run import run_robot
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LABELS = rr.LABELS
@@ -67,6 +69,9 @@ RUN_ID = re.compile(r"[A-Za-z0-9._-]{1,100}")
 INLINE_MAX = 20000          # characters of a result kept inline in calls.jsonl; a bigger one goes to results/
 REHEARSAL_CRITERION = ("the engine's strokes match the twin's stroke for stroke, the step groups match, every step key "
                        "pairs, no blocking plan check fails and no source well runs dry")
+REHEARSABLE = frozenset({"home", "loadLabware", "loadPipette", "loadLiquid", "comment", "configureForVolume",
+                         "pickUpTip", "aspirate", "dispense", "moveToAddressableAreaForDropTip", "dropTipInPlace",
+                         "waitForResume"})
 FAKE_INSTRUMENTS = [
     {"mount": "left", "instrumentType": "pipette", "instrumentName": "p1000_multi_flex", "instrumentModel": "fake",
      "serialNumber": "FAKE-P1000", "subsystem": "pipette_left", "ok": True},
@@ -158,6 +163,25 @@ class HostRefused(ValueError):
     """A target other than the fake robot without allow_host."""
 
 
+def unmodeled(analysis: dict, source: str) -> list[str]:
+    """What in this analysis the twin does not model, so a rehearsal cannot vouch for it: command types outside
+    REHEARSABLE (gripper moves, moves to a well, blow-outs, waits, modules), strokes off the well centre, and code
+    that runs only on the robot (is_simulating), which no analysis sees."""
+    cmds = analysis.get("commands") or []
+    extra = collections.Counter(c.get("commandType") for c in cmds if c.get("commandType") not in REHEARSABLE)
+    out = [f"{n} {t} command{'s' if n > 1 else ''}" for t, n in sorted(extra.items(), key=lambda x: str(x[0]))]
+    off = 0
+    for c in cmds:
+        if c.get("commandType") in ("pickUpTip", "aspirate", "dispense"):
+            o = (((c.get("params") or {}).get("wellLocation") or {}).get("offset") or {})
+            off += any(abs(float(o.get(k) or 0.0)) > 1e-9 for k in ("x", "y"))
+    if off:
+        out.append(f"{off} strokes off the well centre (an x or y offset)")
+    if "is_simulating" in source:
+        out.append("code that runs only on the robot (is_simulating), which no analysis sees")
+    return out
+
+
 def _iso(ts: float) -> str:
     return dt.datetime.fromtimestamp(ts, dt.timezone.utc).isoformat(timespec="milliseconds")
 
@@ -190,10 +214,17 @@ def _tapped(self, method, path, query=None, body=None, ctype=None, timeout=None)
         return _REAL_REQUEST(self, method, path, query, body, ctype, timeout)
     entry = {"method": method, "path": path, "query": dict(query) if query else None, "status": None,
              "sent_bytes": len(body or b""), "ms": None, "error": None}
+    if method == "POST" and path.endswith("/actions") and body:
+        try:
+            entry["action"] = (json.loads(body).get("data") or {}).get("actionType")
+        except (ValueError, AttributeError):
+            entry["action"] = None
     t0 = time.monotonic()
     try:
         out = _REAL_REQUEST(self, method, path, query, body, ctype, timeout)
         entry["status"] = self.last_status
+        if method == "POST" and isinstance(out, dict) and isinstance(out.get("data"), dict):
+            entry["data_id"] = out["data"].get("id")      # the id the robot gave: never read from printed text
         return out
     except robot.RobotError as e:
         entry.update(status=e.status, error=f"{e.error_id} {e.detail}".strip())
@@ -302,6 +333,7 @@ class Toolbox:
         self._checks: dict[str, dict] = {}       # sha256 -> {source, staged, name, analyze, rehearse}
         self._paths: dict[str, list] = {}        # protocol file -> the sha256 of each version checked from it
         self._analyses: dict[str, dict] = {}     # sha256 -> engine analysis
+        self._bytes: dict[str, bytes] = {}       # sha256 -> the checked bytes, kept in memory (never read again)
         self._uploaded: dict[str, dict] = {}     # sha256 -> {protocol_id, mode}
         self._started: list[str] = []
         self._identity: dict | None = None
@@ -441,11 +473,48 @@ class Toolbox:
         data = path.read_bytes()
         if _sha(data) != sha:
             raise Refused("changed", f"{path} changed while it was being checked; check it again")
+        self._bytes[sha] = data
         if not staged.exists() or _sha(staged.read_bytes()) != sha:
             write_replace(staged, data)
         self._checks[sha] = {"source": str(path), "staged": str(staged), "name": path.name, "analyze": None,
                              "rehearse": None}
         return staged
+
+    @contextlib.contextmanager
+    def _private(self, sha: str):
+        """The checked bytes in a fresh private folder (mode 700, outside the records folder), removed after the
+        block: what is analyzed, rehearsed and uploaded, so no other writer can swap the file in between."""
+        d = pathlib.Path(tempfile.mkdtemp(prefix="flexbench-"))
+        try:
+            f = d / self._checks[sha]["name"]
+            f.write_bytes(self._bytes[sha])
+            yield f
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def _code_dir(self, d: pathlib.Path):
+        """The sandbox folder protocol code runs in (flexbench.sandbox), or None to run it outside one, which only
+        the fake robot allows."""
+        if sandbox.available():
+            return d
+        if self.fake is None:
+            raise Refused("no_sandbox", "this computer has no sandbox (sandbox-exec or bwrap) to run protocol code "
+                                        "in, and the target is a real robot: these tools run protocol code only "
+                                        "inside one. Nothing was run.")
+        return None
+
+    def _robot_analysis_matches(self, pid: str, sha: str) -> str | None:
+        """None if the robot's own analysis of protocol pid has the same commands (types in order, pauses and
+        comments aside) as this session's analysis of the checked bytes; else what differs."""
+        c = self._reader()
+        summ = (c.get(f"/protocols/{pid}").get("data") or {}).get("analysisSummaries") or []
+        if not summ:
+            return "the robot has no analysis of it"
+        theirs = (c.get(f"/protocols/{pid}/analyses/{summ[-1]['id']}").get("data") or {}).get("commands") or []
+        skip = ("waitForResume", "comment")
+        a = [x.get("commandType") for x in theirs if x.get("commandType") not in skip]
+        b = [x.get("commandType") for x in self._analyses[sha].get("commands") or [] if x.get("commandType") not in skip]
+        return None if a == b else f"{len(a)} commands on the robot, {len(b)} in the checked analysis"
 
     def _gate_checked(self, path: pathlib.Path, sha: str) -> dict:
         """The checks a send needs: analyze and rehearse passed for these exact bytes, the checked copy intact."""
@@ -589,10 +658,12 @@ class Toolbox:
     def _t_protocol_simulate(self, protocol: str) -> dict:
         from .protocols import simulate
         path, sha = self._resolve(protocol)
-        res = simulate(path)
+        self._stage(path, sha)
+        with self._private(sha) as f:
+            res = simulate(f, sandbox_dir=self._code_dir(f.parent))
         if res.get("ok") is False:
             raise ToolError("simulate_failed", res["summary"], {"sha256": sha, **res})
-        return {"sha256": sha, "name": path.name, **res}
+        return {"sha256": sha, "name": path.name, "sandbox": sandbox.available(), **res}
 
     def _t_protocol_analyze(self, protocol: str, runtime_parameters: dict | None = None) -> dict:
         path, sha = self._resolve(protocol)
@@ -602,7 +673,13 @@ class Toolbox:
         else:
             analyzer = self.analyzer
         try:
-            ana = analyzer(staged, runtime_parameters or None)
+            with self._private(sha) as f:
+                if self.analyzer is None:
+                    ana = analyzer(f, runtime_parameters or None, sandbox_dir=self._code_dir(f.parent))
+                else:
+                    ana = analyzer(f, runtime_parameters or None)
+        except Refused:
+            raise
         except Exception as e:      # the engine's own failure (RuntimeError, a timeout): the check fails
             raise ToolError("analysis_failed", f"{type(e).__name__}: {str(e)[-1500:]}", {"sha256": sha}) from None
         if ana.get("result") != "ok" or ana.get("errors"):
@@ -623,7 +700,8 @@ class Toolbox:
                 "pipettes": [f"{x.get('pipetteName')} on {x.get('mount')}" for x in ana.get("pipettes") or []],
                 "runtime_parameters": {x.get("variableName"): x.get("value") for x in
                                        ana.get("runTimeParameters") or []},
-                "analysis_file": str(afile), "stand_in": ana.get("flexbench_stand_in")}
+                "analysis_file": str(afile), "stand_in": ana.get("flexbench_stand_in"),
+                "sandbox": sandbox.available() if self.analyzer is None else None}
 
     def _t_twin_rehearse(self, protocol: str, plan_file: str | None = None, days: list | None = None) -> dict:
         from . import engine, twin
@@ -634,15 +712,20 @@ class Toolbox:
             raise Refused("not_analyzed", f"{path.name} (sha256 {sha[:12]}) has no passing protocol_analyze in this "
                                           "session; analyze it first")
         staged = pathlib.Path(entry["staged"])
-        src = staged.read_text()
+        src = self._bytes[sha].decode("utf-8", "replace")
         if "liquid_class" in src:
             return self._rehearse_liquid_class(staged, sha, entry)
+        bad = unmodeled(self._analyses[sha], src)
+        if bad:
+            raise ToolError("rehearsal_failed", "the twin does not model " + "; ".join(bad) + ", so a rehearsal "
+                            "cannot vouch for this protocol. Nothing was sent.", {"sha256": sha, "unmodeled": bad})
         plan, days = self._plan(entry["name"], plan_file, days)
         criterion = rr.pass_criterion(REHEARSAL_CRITERION, _iso(self.clock()))   # fixed before the twin runs
         ana = self._analyses[sha]
         lift = float(next((p.get("value") for p in ana.get("runTimeParameters") or []
                            if p.get("variableName") == "lift_mm"), 0.0) or 0.0)
-        eng, eng_groups = engine.engine_strokes(ana, staged)
+        with self._private(sha) as f:
+            eng, eng_groups = engine.engine_strokes(ana, f)
         events = Sim(plan, seed=0, nominal=True, infinite=True).run(days=days).events
         tw, tw_groups = engine.twin_strokes(events, lift=lift)
         diffs = engine.compare(eng, tw)
@@ -701,6 +784,10 @@ class Toolbox:
             raise ToolError("not_available", "this protocol uses liquid classes; the twin for liquid-class protocols "
                                              "(flexbench.lhproto) is not in this tree, so it cannot be rehearsed",
                             {"sha256": sha}) from None
+        if not hasattr(lh, "rehearse"):
+            raise ToolError("not_available", "this protocol uses liquid classes, and the twin cannot rehearse "
+                                             "liquid-class protocols yet, so these tools cannot send it. Nothing was "
+                                             "sent.", {"sha256": sha})
         res = json.loads(json.dumps(lh.rehearse(str(staged)), default=str))
         if not res.get("ok"):
             raise ToolError("rehearsal_failed", "the liquid-class rehearsal did not pass", res)
@@ -750,13 +837,19 @@ class Toolbox:
     def _t_flex_upload(self, protocol: str, mode: str) -> dict:
         path, sha = self._resolve(protocol)
         entry = self._gate_checked(path, sha)
-        rc, lines, err = self._robot_cli("upload", entry["staged"], *self._net(), "--mode", mode, "--wait", "300",
-                                         "--every", "0.25")
-        pid = next((m.group(1) for ln in lines if (m := _PROTO_ID.search(ln))), None)
+        with self._private(sha) as f, _tap() as sent:
+            rc, lines, err = self._robot_cli("upload", str(f), *self._net(), "--mode", mode, "--wait", "300",
+                                             "--every", "0.25")
+        pid = next((r.get("data_id") for r in sent if r["method"] == "POST" and r["path"] == "/protocols"
+                    and r.get("data_id")), None)
         res = {"sha256": sha, "name": entry["name"], "mode": mode, "protocol_id": pid, "robot_rc": rc,
                "robot_output": [ln for ln in lines if ln.strip()][-12:]}
         if rc != 0 or not pid:
             raise ToolError("upload_failed", err or (lines[-1] if lines else f"robot upload returned {rc}"), res)
+        differs = self._robot_analysis_matches(pid, sha)
+        if differs:
+            raise ToolError("upload_mismatch", f"the robot's analysis of protocol {pid} does not match the checked "
+                                               f"file ({differs}); do not start it", res)
         self._uploaded[sha] = {"protocol_id": pid, "mode": mode, "at": _iso(self.clock())}
         res["next"] = ("the operator does Labware Position Check in the App on a run of this protocol and issues a go "
                        "token (python -m flexbench.go issue); then flex_start with offsets_from_run set to that run")
@@ -794,8 +887,10 @@ class Toolbox:
             raise Refused("robot_refused", next((ln for ln in out if ln.startswith("REFUSED")), err or (
                 out[-1] if out else f"robot start returned {rc}")) + " The go token stays valid.",
                 {"sha256": sha, "robot_rc": rc, "robot_output": out[-12:]})
-        rid = next((m.group(1) for ln in lines if (m := _CREATED.search(ln))), None)
-        playing = next((m.group(1) for ln in lines if (m := _PLAYING.search(ln))), None)
+        rid = next((r.get("data_id") for r in posted if r["path"] == "/runs" and r.get("data_id")), None)
+        played = rid is not None and any(r["path"] == f"/runs/{rid}/actions" and r.get("action") == "play" and
+                                         r.get("status") in (200, 201) and not r.get("error") for r in posted)
+        playing = True if played and rc == 0 else None
         go.mark_used(self.go_dir, tok["id"], {"run_id": rid, "robot_rc": rc, "playing": playing is not None})
         if rid:
             self._started.append(rid)
