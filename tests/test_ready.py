@@ -351,7 +351,8 @@ def test_standards_go_in_after_the_incubations():
 
 @pytest.mark.parametrize("name", NAMES)
 def test_stand_ins_are_flagged_where_the_operator_reads(name):
-    """barr-stand-ins-unflagged, B5, IP1-03: each stand-in plate is flagged in the header; the 384 files say cells
+    """barr-stand-ins-unflagged, B5, IP1-03, S6: each stand-in plate is flagged in the header; the HTRF 96 files say
+    the assay plate is full area, off the manual's 96 format, so cell density depends on it; the 384 files say cells
     need a measured low-volume plate definition first and keep water runs possible."""
     h = header(text_of(name))
     _, plan, days = next(f for f in files() if f[0] == name)
@@ -360,6 +361,10 @@ def test_stand_ins_are_flagged_where_the_operator_reads(name):
     for role in roles & {"deep96", "plate96", "plate384", "plate96s"}:
         ln = re.escape(L.LABWARE[role]["load_name"])
         assert re.search(rf"STAND-IN[^\n]*\({ln}\)|\({ln}\)[^\n]*STAND-IN", h), (role, h[:1500])
+    if plan["fmt"] == "96" and plan["assay"] != "barr":
+        ln = re.escape(L.LABWARE["plate96"]["load_name"])
+        line = re.search(rf"STAND-IN \({ln}\):[^\n]*", h).group(0)
+        assert "full area" in line and ("half-area" in line or "low volume" in line) and "cell density" in line, line
     if plan["fmt"] == "384":
         assert "WATER RUNS ONLY" in h and "measured definition" in h
         chk = next(c for c in plan["checks"] if c["name"] == "384 low-volume plate: measured definition for cells")
