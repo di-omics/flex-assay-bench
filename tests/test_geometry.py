@@ -162,6 +162,20 @@ def test_page_values_equal_the_ledger():
         assert x == v[k], (k, x, v[k])
 
 
+def test_sync_page_keeps_the_page_and_adds_the_labware_rows(tmp_path):
+    """sync_page leaves a current page as it is, and rebuilds the labware rows from the ledger-kinds block."""
+    html = PAGE.read_text()
+    page = tmp_path / "index.html"
+    page.write_text(html)
+    assert G.sync_page(page) == [] and page.read_text() == html
+    vals = G.page_values(html)
+    lw = [k for k in vals if k.startswith("lw.")]
+    assert lw == G.page_labware_ids(html, G.values()) and len(lw) >= 100
+    body = json.dumps({k: x for k, x in vals.items() if not k.startswith("lw.")}, separators=(",", ":"))
+    page.write_text(G.PAGE_BLOCK.sub(lambda m: m.group(1) + body + m.group(3), html, count=1))
+    assert G.sync_page(page) == lw and page.read_text() == html
+
+
 def test_page_draws_from_the_ledger_not_old_constants():
     html = PAGE.read_text()
     flat = re.sub(r"\s+", "", html)

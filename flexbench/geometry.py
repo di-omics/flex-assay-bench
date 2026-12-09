@@ -726,17 +726,37 @@ def page_values(html: str) -> dict:
     return json.loads(m.group(2))
 
 
+KINDS_BLOCK = re.compile(r'<script type="application/json" id="ledger-kinds">(.*?)</script>', re.S)
+# the labware rows the page reads for each load name (some exist only for round or square wells, reservoirs, racks)
+PAGE_LW_FIELDS = ("x", "y", "z", "corner_x", "corner_y", "corner_z", "a1_x", "a1_y", "bottom", "depth", "diameter",
+                  "well_x", "well_y", "pitch_x", "pitch_y", "rows", "center_multi", "tip_length")
+
+
+def page_labware_ids(html: str, v: dict) -> list[str]:
+    """The labware ids the page needs: every PAGE_LW_FIELDS row (and tip overlap and effective length) the ledger
+    has for each load name in the page's ledger-kinds block."""
+    m = KINDS_BLOCK.search(html)
+    out: list[str] = []
+    for ln in dict.fromkeys(json.loads(m.group(1)).values() if m else ()):
+        out += [f"lw.{ln}.{f}" for f in PAGE_LW_FIELDS if f"lw.{ln}.{f}" in v]
+        out += sorted(k for k in v if k.startswith((f"lw.{ln}.overlap.", f"lw.{ln}.effective.")))
+    return out
+
+
 def sync_page(html_path, proto_dir=PROTOCOLS) -> list[str]:
-    """Rewrite the page's inline ledger values from the ledger (same ids, current values); returns changed ids."""
+    """Rewrite the page's inline ledger values from the ledger; returns changed, added or dropped ids. Non-labware
+    ids stay as they are (current values); labware ids follow the page's ledger-kinds block, so a new load name
+    needs only its kind there."""
     html_path = pathlib.Path(html_path)
     html = html_path.read_text()
     old = page_values(html)
     v = values(proto_dir)
-    missing = [k for k in old if k not in v]
+    ids = [k for k in old if not k.startswith("lw.")] + page_labware_ids(html, v)
+    missing = [k for k in ids if k not in v]
     if missing:
         raise KeyError(f"page ids not in the ledger: {missing}")
-    new = {k: v[k] for k in old}
-    changed = [k for k in old if old[k] != new[k]]
+    new = {k: v[k] for k in ids}
+    changed = [k for k in dict.fromkeys([*old, *new]) if old.get(k) != new.get(k)]
     body = json.dumps(new, separators=(",", ":"))
     html = PAGE_BLOCK.sub(lambda m: m.group(1) + body + m.group(3), html, count=1)
     html_path.write_text(html)
