@@ -431,7 +431,7 @@ def test_low_volume_strokes_are_flagged(plan):
         assert len(op["transfers"]) == 1, op["id"]
 
 
-# ----------------------------------------------------------------------------- committed files
+# ----------------------------------------------------------------------------- committed files and run cards
 
 def _without_status(text: str) -> str:
     return "\n".join(ln for ln in text.splitlines() if not ln.startswith("Status: "))
@@ -442,6 +442,29 @@ def test_committed_assay_protocols_match_the_current_plans(name):
     """protocols/ is what runs on the robot: each assay file is what its current plan renders."""
     assert _without_status((ROOT / "protocols" / name).read_text()) == _without_status(text_of(name)), (
         f"protocols/{name} is stale: run python -m flexbench render-all")
+
+
+def test_run_cards_are_current_and_cover_every_assay_file():
+    """bench/run_cards.html: one card per assay file, built from the current plans and the manifest; each card gives
+    the loads with the Raise heights they cover, every pause of its days in plan order and the open inputs."""
+    from flexbench import runcard
+    manifest = {pathlib.Path(r["file"]).name: r for r in json.loads((ROOT / "protocols" / "manifest.json").read_text())}
+    page = runcard.page(runcard.assay_files(), manifest)
+    assert (ROOT / "bench" / "run_cards.html").read_text() == page, (
+        "bench/run_cards.html is stale: run python -m flexbench.runcard")
+    assert page.isascii()
+    cards = page.split("<section class=\"card\"")[1:]
+    assert len(cards) == len(NAMES)
+    for (name, plan, days), card in zip(files(), cards):
+        assert f"protocols/{name}" in card and "NOT yet run on a robot" in card
+        assert f"the loads cover Raise heights up to {plan['ready']['lift_max_mm']:g} mm" in card
+        steps = [op["step"].replace("_", "-") for _, op in pauses(plan) if days is None or op["day"] in days]
+        assert re.findall(r"<li><b>([a-z-]+)</b> <span class=\"m\">\(", card) == steps, name
+        for w, r in plan["reservoir"].items():
+            if days is None or f"of day {days[0]}" in r["when"]:
+                assert re.search(rf"<td>RES {w}</td><td>[^<]*</td><td class=\"n\">{r['load_uL']:g}</td>", card), (name, w)
+        assert all(x["name"] in card for x in plan["ready"]["operator_inputs"])
+        assert ("WATER RUNS ONLY" in card) == (plan["fmt"] == "384")
 
 
 # ----------------------------------------------------------------------------- dye files, legacy plans, geometry
