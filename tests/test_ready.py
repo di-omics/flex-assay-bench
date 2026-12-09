@@ -166,7 +166,7 @@ def touches(op: dict, lws=PLATES) -> bool:
 
 @pytest.mark.parametrize("plan", assay_plans(), ids=lambda p: f"{p['assay']}_{p['fmt']}")
 def test_pauses_name_every_off_deck_step(plan):
-    """barr-stimulate-pause-no-unseal, IP1-01, IP1-12, S2: a pause that seals or lids the assay plate before the robot
+    """a pause that seals or lids the assay plate before the robot
     works in it again says to take the seal or lid off; a plate taken off B2 goes back in B2 with A1 at the back left;
     the last pause says how to cover the plate, how long, where, to read and to resume."""
     ops = plan["ops"]
@@ -191,7 +191,7 @@ def test_pauses_name_every_off_deck_step(plan):
 
 
 def test_barr_cell_plate_comes_to_the_deck_at_a_pause():
-    """barr-cell-plate-on-deck-early: on day 2 the cell plate comes from the incubator only after the dilutions,
+    """on day 2 the cell plate comes from the incubator only after the dilutions,
     at a pause right before the first agonist stroke."""
     plan = plan_of("barr", "96", "p1000")
     day2 = [op for op in plan["ops"] if op.get("day") == 2]
@@ -206,7 +206,7 @@ def test_barr_cell_plate_comes_to_the_deck_at_a_pause():
 
 @pytest.mark.parametrize("plan", assay_plans(), ids=lambda p: f"{p['assay']}_{p['fmt']}")
 def test_reagent_labels_carry_contents(plan):
-    """B1, B2, barr-diluent-dmso-unlabelled: IBMX on every cAMP buffer that needs it; the diluent's DMSO percent and
+    """IBMX on every cAMP buffer that needs it; the diluent's DMSO percent and
     recipe; the Gi forskolin trough's strength."""
     res = {w: r["contents"] for w, r in plan["reservoir"].items()}
     pct = plan["dilution"]["dmso_working_pct"]
@@ -220,7 +220,7 @@ def test_reagent_labels_carry_contents(plan):
 
 
 def test_gi_forskolin_strength_comes_from_the_config():
-    """B1: Config.fsk_final_uM reaches the A7 label (10X working solution, in the IBMX buffer); unset, it is an open
+    """Config.fsk_final_uM reaches the A7 label (10X working solution, in the IBMX buffer); unset, it is an open
     operator input that the plan and its warning name."""
     set_ = plan_of("camp_gi", "96", "p1000", fsk_final_uM=1.0)
     a7 = set_["reservoir"]["A7"]
@@ -242,7 +242,7 @@ def test_gi_forskolin_strength_comes_from_the_config():
 
 @pytest.mark.parametrize("plan", assay_plans(), ids=lambda p: f"{p['assay']}_{p['fmt']}")
 def test_no_draw_takes_air_at_the_largest_raise_heights(plan):
-    """barr-lift-starves-sources, IP1-02, IP1-04, IP1-10, B3, B4, barr-serial-mix-margin: at the largest Raise heights
+    """at the largest Raise heights
     the files allow, every last draw and the lowest point of every mix keep 0.5 mm of liquid over the tip."""
     lift = plan_lift(plan)
     short = []
@@ -267,7 +267,7 @@ def test_files_state_the_raise_heights_the_loads_cover(name):
 
 @pytest.mark.parametrize("plan", assay_plans(), ids=lambda p: f"{p['assay']}_{p['fmt']}")
 def test_cells_are_added_at_a_pause_and_kept_in_suspension(plan):
-    """IP1-06, barr-cells-settle-in-trough: a pause right before the first cell stroke says to add the cells to A3
+    """a pause right before the first cell stroke says to add the cells to A3
     now; the trough is resuspended before at least every second stroke."""
     step = "plate_cells" if plan["assay"] == "barr" else "cells"
     i = next(i for i, op in enumerate(plan["ops"]) if op["op"] == "group" and op["step"] == step)
@@ -279,7 +279,7 @@ def test_cells_are_added_at_a_pause_and_kept_in_suspension(plan):
 
 
 def test_384_prep_mix_turns_the_well_over():
-    """IP1-13: the top working solution, which every dose comes from, is mixed with at least 3 times its volume."""
+    """the top working solution, which every dose comes from, is mixed with at least 3 times its volume."""
     for plan in assay_plans():
         tr = next(tr for op in plan["ops"] if op["op"] == "group" and op["step"] == "compound_prep"
                   for tr in op["transfers"] if tr.get("mix_after"))
@@ -291,7 +291,7 @@ def test_384_prep_mix_turns_the_well_over():
 
 @pytest.mark.parametrize("plan", assay_plans(), ids=lambda p: f"{p['assay']}_{p['fmt']}")
 def test_shared_tips_stay_above_the_liquid(plan):
-    """B6, IP1-09, barr-detection-guard-thin: a tip that goes back to a shared source ends each dispense into a
+    """a tip that goes back to a shared source ends each dispense into a
     filled well at least 0.8 mm above the liquid it leaves, by the maker's geometry (tapered wells and 384 too)."""
     low = []
     for _, op, tr, (lw, w), (before, after, returns) in (e for e in replay(plan) if e[0] == "dispense"):
@@ -302,7 +302,7 @@ def test_shared_tips_stay_above_the_liquid(plan):
 
 @pytest.mark.parametrize("plan", assay_plans(), ids=lambda p: f"{p['assay']}_{p['fmt']}")
 def test_push_out_only_above_the_liquid(plan):
-    """IP1-08, S1, barr-pushout-under-liquid: push-out only where the tip ends above the liquid it leaves."""
+    """push-out only where the tip ends above the liquid it leaves."""
     under = []
     for _, op, tr, (lw, w), (before, after, _) in (e for e in replay(plan) if e[0] == "dispense"):
         if tr["push_out"] and lw != "res12" and tr["disp_z"] <= height(lw, after):
@@ -323,21 +323,23 @@ def test_mixes_set_their_own_push_out(name):
 # ----------------------------------------------------------------------------- 7. detection reagents
 
 @pytest.mark.parametrize("plan", [p for p in assay_plans() if p["assay"] != "barr"], ids=lambda p: p["assay"] + p["fmt"])
-def test_detection_reagents_are_added_at_a_pause(plan):
-    """IP1-11, N2: the detection troughs are filled at a pause after the last 37 C step, which gives the manual's
-    storage facts (and the cryptate filter note where the manual has it)."""
+def test_detection_reagents_are_loaded_during_the_last_incubation(plan):
+    """The detection troughs and the standards are loaded while the plate is in its last 37 C incubation, so no
+    pause of their own stretches the stimulation; the trough recipes give the manual's storage facts (and the
+    cryptate filter note where the manual has it)."""
     ops = plan["ops"]
     first = next(i for i, op in enumerate(ops) if op["op"] == "group" and op["step"] == "detection")
     last37 = max(i for i, op in pauses(plan) if op["step"] in ("stimulate", "forskolin"))
-    add = [op for i, op in pauses(plan) if last37 < i < first]
-    assert len(add) == 1 and all(w in add[0]["text"] for w in ("A4", "A5", "A6")), [op["text"] for op in add]
-    assert "2-8 C" in add[0]["text"]
+    assert not [op for i, op in pauses(plan) if last37 < i < first]
+    text = ops[last37]["text"]
+    assert ops[last37]["fill"] == ["A4", "A5", "A6"] and "standards" in text.lower() and "{" not in text, text
+    assert all("2-8 C" in plan["reservoir"][w]["recipe"] for w in ("A4", "A5"))
     if plan["assay"] in ("ip1", "camp_gs"):
-        assert "filter" in add[0]["text"].lower()
+        assert "filter" in text.lower()
 
 
 def test_standards_go_in_after_the_incubations():
-    """S3, IP1-12: nothing runs between the last compound stroke and the stimulation pause, so the clock starts
+    """Nothing runs between the last compound stroke and the stimulation pause, so the clock starts
     together; the standards go in after the 37 C steps, right before detection."""
     for plan in assay_plans():
         steps = [op["step"] for op in plan["ops"]]
@@ -351,7 +353,7 @@ def test_standards_go_in_after_the_incubations():
 
 @pytest.mark.parametrize("name", NAMES)
 def test_stand_ins_are_flagged_where_the_operator_reads(name):
-    """barr-stand-ins-unflagged, B5, IP1-03, S6: each stand-in plate is flagged in the header; the HTRF 96 files say
+    """each stand-in plate is flagged in the header; the HTRF 96 files say
     the assay plate is full area, off the manual's 96 format, so cell density depends on it; the 384 files say cells
     need a measured low-volume plate definition first and keep water runs possible."""
     h = header(text_of(name))
@@ -373,7 +375,7 @@ def test_stand_ins_are_flagged_where_the_operator_reads(name):
 
 @pytest.mark.parametrize("name", NAMES)
 def test_no_skip_pauses_on_cell_protocols(name):
-    """barr-skip-pauses-switch, IP1-14: a cell protocol offers no switch that skips its incubations."""
+    """a cell protocol offers no switch that skips its incubations."""
     assert "dry_run" not in params(name)
     assert "Skip pauses: not offered" in header(text_of(name))
 
@@ -381,7 +383,7 @@ def test_no_skip_pauses_on_cell_protocols(name):
 # ----------------------------------------------------------------------------- 10. smaller items
 
 def test_two_day_files_carry_their_own_time_and_tip_racks():
-    """barr-header-time, barr-tipracks-per-day: each day file prints its own robot time and loads only the racks
+    """each day file prints its own robot time and loads only the racks
     that day uses; day 2 starts every rack at column 1."""
     plan = plan_of("barr", "96", "p1000")
     for day in (1, 2):
@@ -400,14 +402,14 @@ def test_two_day_files_carry_their_own_time_and_tip_racks():
 
 @pytest.mark.parametrize("plan", assay_plans(), ids=lambda p: f"{p['assay']}_{p['fmt']}")
 def test_every_tip_type_keeps_a_spare_column(plan):
-    """N1: a failed pick-up has a spare column to go to."""
+    """a failed pick-up has a spare column to go to."""
     for t, n in plan["tip_columns"].items():
         assert 12 * sum(r["tips"] == t for r in plan["tip_racks"]) > n, (t, n, plan["tip_racks"])
 
 
 @pytest.mark.parametrize("plan", [p for p in assay_plans() if p["assay"] != "barr"], ids=lambda p: p["assay"] + p["fmt"])
 def test_standards_recipe_makes_the_load(plan):
-    """IP1-05, N4: the plan prints the manual's standard dilution scaled so each standard makes the planned load."""
+    """the plan prints the manual's standard dilution scaled so each standard makes the planned load."""
     rec = plan["standards_recipe"]
     assert rec and min(rec["yield_uL"].values()) >= plan["standards_load_uL"], rec
     assert rec["lines"] and all(re.search(r"\d", ln) for ln in rec["lines"])
@@ -415,7 +417,7 @@ def test_standards_recipe_makes_the_load(plan):
 
 @pytest.mark.parametrize("plan", [p for p in assay_plans() if p["assay"] != "barr"], ids=lambda p: p["assay"] + p["fmt"])
 def test_cell_density_is_an_operator_input_in_the_plan(plan):
-    """S5, IP1-06: cells per well is the operator's (the manuals: optimize); the plan records it and the A3 label and
+    """cells per well is the operator's (the manuals: optimize); the plan records it and the A3 label and
     the cells pause carry it."""
     assert "cells_per_well" in plan["config"]
     assert any(x["name"] == "cells per well" for x in plan["ready"]["operator_inputs"])
@@ -427,7 +429,7 @@ def test_cell_density_is_an_operator_input_in_the_plan(plan):
 
 @pytest.mark.parametrize("plan", [p for p in assay_plans() if p["pipette"] == "p50"], ids=lambda p: p["assay"])
 def test_low_volume_strokes_are_flagged(plan):
-    """S4: strokes under 5 uL on the 50 uL pipette (low-volume mode, wider accuracy spec) are a warning; the 1 uL
+    """strokes under 5 uL on the 50 uL pipette (low-volume mode, wider accuracy spec) are a warning; the 1 uL
     forskolin gets fresh tips for each set of wells."""
     small = sorted({tr["vol"] for op in plan["ops"] if op["op"] == "group" for tr in op["transfers"] if tr["vol"] < 5})
     chk = next(c for c in plan["checks"] if c["name"] == "no stroke near the pipette minimum")
@@ -510,3 +512,20 @@ def test_every_assay_protocol_passes_opentrons_simulate(tmp_path):
         pytest.skip("opentrons_simulate not installed")
     res = protocols.render_all(tmp_path, specs=ASSAYS)
     assert [r["ot_ok"] for r in res] == [True] * len(ASSAYS), [r["ot_sim"] for r in res if not r["ot_ok"]]
+
+
+def test_every_recipe_that_combines_liquids_ends_with_a_mix():
+    """On the run cards, each recipe or standards line that puts 2 liquids together says to mix."""
+    from flexbench import runcard
+    combines = re.compile(r"\bdilute|\b\d+ (?:volumes?|parts?)\b.*\+")
+    checked = 0
+    for name, plan, _days in runcard.assay_files():
+        lines = [(w, v["recipe"]) for w, v in plan["reservoir"].items() if v.get("recipe")]
+        lines += [("standards", ln) for ln in (plan.get("standards_recipe") or {}).get("lines", [])]
+        for where, text in lines:
+            if text.startswith("Load "):
+                continue            # moving made standards onto the plate, not combining
+            if len(re.findall(r"\d+(?:\.\d+)? ?(?:uL|mL)\b", text)) >= 2 or combines.search(text):
+                checked += 1
+                assert "mix" in text.lower(), (name, where, text)
+    assert checked >= 16

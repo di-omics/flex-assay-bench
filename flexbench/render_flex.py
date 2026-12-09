@@ -218,7 +218,7 @@ def liquids_ready(plan: dict, days) -> list:
         if lw_ == "res12":
             out.append([lw_, w, name, vol, when[w]])
         elif lw_ == "deep96":
-            out.append([lw_, w, name, vol, "at the add-detection pause"])
+            out.append([lw_, w, name, vol, "during the last incubation (its pause says when)"])
         else:
             out.append([lw_, w, name, vol, "before Start" + (f" of day {days[0]}" if days else "")])
     return out

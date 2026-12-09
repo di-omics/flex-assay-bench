@@ -65,12 +65,13 @@ def standards_recipe(k: dict, need_uL: float, buffer: str) -> dict:
     yields = {"Std0": std0 * s, "Std1": (take + buf) * s, **{f"Std{i}": buf * s for i in range(2, 7)}}
     if r["top_uL"]:
         yields["Std7"] = r["top_uL"] - take * s
-        top = f"Std7: {r['top']} {buffer} ({r['page']})"
+        top = f"Std7: {r['top']} {buffer} ({r['page']}); then mix"
     else:
-        top = f"Std7: {r['top']}; it must give {need_uL + take * s:g} uL ({r['page']})"
+        top = f"Std7: {r['top']}; it must give {need_uL + take * s:g} uL ({r['page']}); then mix"
     lines = [top,
              f"Std6 down to Std1, each from the one before: {take * s:g} uL + {buf * s:g} uL {buffer} (the manual's "
-             f"{take:g} + {buf:g}" + (f", times {s}" if s > 1 else "") + ")",
+             f"{take:g} + {buf:g}" + (f", times {s}" if s > 1 else "") + "); mix each one (pipette up and down 5 "
+             "times) before taking from it",
              f"Std0: {std0 * s:g} uL {buffer}",
              f"Load {need_uL:g} uL of each into the dilution plate's column 12: Std0 in A12 down to Std7 in H12"]
     return {"scale": s, "need_uL": need_uL, "yield_uL": yields, "lines": lines}
@@ -79,7 +80,7 @@ def standards_recipe(k: dict, need_uL: float, buffer: str) -> dict:
 def _dmso_recipe(load: float, pct: float, buffer: str) -> str:
     dmso = round(load * pct / 100.0, 1)
     return (f"{dmso:g} uL DMSO + {round(load - dmso, 1):g} uL {buffer} for {load:g} uL: the same DMSO as the "
-            "compound working solutions")
+            "compound working solutions; then mix (invert 10 times)")
 
 
 def _labels(plan: dict) -> dict:
@@ -94,31 +95,33 @@ def _labels(plan: dict) -> dict:
                          zip(parts, ("Cell Assay Buffer", "Substrate Reagent 1", "Substrate Reagent 2")))
         return {"A1": ("CP reagent (Cell Plating Reagent), pre-warmed", "from the kit (contents, p7)"),
                 "A2": (f"CP reagent + {pct:g}% DMSO (diluent)", _dmso_recipe(load.get("A2", 0.0), pct, "CP reagent")),
-                "A3": ("eXpress cells: the whole thawed vial in CP reagent (day 1)", k["cell_thaw"]),
+                "A3": ("eXpress cells: the whole thawed vial in CP reagent (day 1)",
+                       f"{k['cell_thaw']}; then mix gently by inverting"),
                 "A4": ("detection working solution 19:5:1 (day 2)",
-                       f"{mix} ({k['detection_recipe']}); {k['detection_stability']}")}
+                       f"{mix} ({k['detection_recipe']}); then mix (invert 10 times); {k['detection_stability']}")}
     buf = k["buffer_label"]
     v = plan["volumes_uL"]
     acc, don = DETECTION[a]
     filt = f"; {k['cryptate_filter']}" if k.get("cryptate_filter") else ""
-    out = {"A1": (buf, k["buffer_recipe"]),
+    out = {"A1": (buf, f"{k['buffer_recipe']}; then mix (invert 10 times)"),
            "A2": (f"{buf} + {pct:g}% DMSO (diluent)", _dmso_recipe(load.get("A2", 0.0), pct, buf)),
            "A3": (f"cells in {buf}; " + _density_label(cfg.get("cells_per_well"), v["cells"]),
                   f"{plan['target'].get('cells', 'cells')}, resuspended in {buf}"),
-           "A4": (acc, k["detection_recipe"]),
-           "A5": (don, k["detection_recipe"] + filt),
+           "A4": (acc, f"{k['detection_recipe']}; mix gently by inversion; {k['detection_stability']}"),
+           "A5": (don, f"{k['detection_recipe']}; mix gently by inversion; {k['detection_stability']}" + filt),
            "A6": ("Lysis & Detection Buffer (negative controls, instead of the acceptor)", "from the kit")}
     if a == "camp_gi":
         fsk, f = k["forskolin"], cfg.get("fsk_final_uM")
         x = (v["cells"] + v["compound"] + v["forskolin"]) / v["forskolin"]       # 1 uL in 10 uL: 10X
         if f is None:
             out["A7"] = (f"forskolin {x:g}X (final: operator input) in {buf}",
-                         f"{fsk['recipe']}; make it {x:g}X the final concentration you choose")
+                         f"{fsk['recipe']}; make it {x:g}X the final concentration you choose; then mix (invert 10 "
+                         "times)")
         else:
             per_ml = x * f / (fsk["predilution_mM"] * 1000.0) * 1000.0
             out["A7"] = (f"forskolin {x:g}X = {x * f:g} uM ({f:g} uM final) in {buf}",
-                         f"{fsk['recipe']}: {per_ml:g} uL of the 2 mM predilution per mL. The negative-control "
-                         "wells get buffer instead, without its DMSO")
+                         f"{fsk['recipe']}: {per_ml:g} uL of the 2 mM predilution per mL, then mix (invert 10 "
+                         "times). The negative-control wells get buffer instead, without its DMSO")
     return out
 
 
@@ -397,7 +400,8 @@ def _ready_checks(plan: dict, checks: list) -> None:
     if plan["fmt"] == "384":
         _ok(checks, "384 low-volume plate: measured definition for cells", False,
             f"{L.LABWARE['plate384']['load_name']} is a standard-volume plate; the kits' low-volume plate needs a "
-            "measured definition before cells. Water runs are fine", level="warn")
+            "measured definition before any run, water or cells. Water runs only on a standard-depth Corning 384 "
+            "flat plate that matches the definition", level="warn")
     if plan["assay"] == "barr":
         load, pct = plan["reservoir_load_uL"], plan["dilution"]["dmso_working_pct"]
         thaw = k["cell_suspension_uL"] - 100.0                  # the vial's 0.1 mL is freezing medium

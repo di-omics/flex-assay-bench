@@ -32,7 +32,7 @@
   "pipette": "p1000",
   "pipette_name": "flex_8channel_1000",
   "part": "",
-  "ot_sim": "passed (388 steps, opentrons 10.1.0)",
+  "ot_sim": "passed (387 steps, opentrons 10.1.0)",
   "ot_ok": true,
   "blocking": [],
   "warnings": [
@@ -47,7 +47,7 @@
   "pipette": "p50",
   "pipette_name": "flex_8channel_50",
   "part": "",
-  "ot_sim": "passed (591 steps, opentrons 10.1.0)",
+  "ot_sim": "passed (590 steps, opentrons 10.1.0)",
   "ot_ok": true,
   "blocking": [],
   "warnings": [
@@ -64,7 +64,7 @@
   "pipette": "p1000",
   "pipette_name": "flex_8channel_1000",
   "part": "",
-  "ot_sim": "passed (397 steps, opentrons 10.1.0)",
+  "ot_sim": "passed (396 steps, opentrons 10.1.0)",
   "ot_ok": true,
   "blocking": [],
   "warnings": [
@@ -79,7 +79,7 @@
   "pipette": "p50",
   "pipette_name": "flex_8channel_50",
   "part": "",
-  "ot_sim": "passed (601 steps, opentrons 10.1.0)",
+  "ot_sim": "passed (600 steps, opentrons 10.1.0)",
   "ot_ok": true,
   "blocking": [],
   "warnings": [
@@ -96,7 +96,7 @@
   "pipette": "p1000",
   "pipette_name": "flex_8channel_1000",
   "part": "",
-  "ot_sim": "passed (474 steps, opentrons 10.1.0)",
+  "ot_sim": "passed (473 steps, opentrons 10.1.0)",
   "ot_ok": true,
   "blocking": [],
   "warnings": [
@@ -113,7 +113,7 @@
   "pipette": "p50",
   "pipette_name": "flex_8channel_50",
   "part": "",
-  "ot_sim": "passed (729 steps, opentrons 10.1.0)",
+  "ot_sim": "passed (728 steps, opentrons 10.1.0)",
   "ot_ok": true,
   "blocking": [],
   "warnings": [

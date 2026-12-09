@@ -13,6 +13,7 @@ import argparse
 import html
 import json
 import pathlib
+import re
 
 from . import __version__, protocols
 from . import labware as L
@@ -168,7 +169,9 @@ def card(name: str, plan: dict, days, manifest: dict) -> str:
          f"{motion / 60:.1f} min of robot motion{e(day)} (SIMULATED: timing model, untested), plus the pauses below."
          "</p>"]
     if not r["cells_ok"]:
-        a.append(f"<p class=\"stop\"><b>{e(r['cells_note'])}.</b> Water runs are fine.</p>")
+        a.append(f"<p class=\"stop\"><b>{e(r['cells_note'])}.</b> Water runs only on a standard-depth Corning 384 "
+                 "flat plate (3640, 3662, 3680, 3700, 3701 or 3702). Never put the kits' low-volume plate on this "
+                 "file before it has a measured definition: its floor is higher, so the tips would hit it.</p>")
     a.append("<div class=\"pair\"><div><h3>Deck</h3>")
     a.append(deck_grid(labware, tipracks, stand))
     a.append("</div><div><h3>Load</h3>")
@@ -202,10 +205,11 @@ def card(name: str, plan: dict, days, manifest: dict) -> str:
              "above the floor the definition expects. "
              + (f"If a well is shallower than its definition by up to {lift:g} mm, set Raise heights (mm) to the "
                 f"difference, rounded up to the next {r['lift_step_mm']:g} mm. If it is more than {lift:g} mm "
-                "shallower, do not run cells: that plate needs its own labware definition first (or a plan built "
-                "with a larger max_lift_mm, which raises every dead volume)."
-                if lift else "If a well is shallower than its definition, do not run cells: that plate needs its "
-                             "own labware definition first.")
+                "shallower, do not run this file, water or cells: that plate needs its own labware definition first "
+                "(or, for a 96-well plate that is shallower all over, a plan built with a larger max_lift_mm, which "
+                "raises every dead volume)."
+                if lift else "If a well is shallower than its definition, do not run this file, water or cells: "
+                             "that plate needs its own labware definition first.")
              + " Deeper wells need no change.</p>")
     lpc = ("an empty plate of the same type in B2: the cell plate stays in the incubator until the bring-plate pause"
            if plan["assay"] == "barr" and days == [2] else "plates empty, tip racks full, every lid off")
@@ -222,17 +226,16 @@ def card(name: str, plan: dict, days, manifest: dict) -> str:
     a.append("<h3>Operator steps <span class=\"m\">(robot times SIMULATED: timing model, untested)</span></h3><ol>")
     pauses = [op for op in plan["ops"] if op["op"] == "pause" and (days is None or op.get("day", 1) in days)]
     for i, (op, t) in enumerate(zip(pauses, before)):
-        nxt = pauses[i + 1]["step"] if i + 1 < len(pauses) else None
         off = (f" <span class=\"m\">Off the deck: {op['minutes']:g} min ({e(op['where'])}).</span>"
                if op.get("minutes") else "")
-        if op.get("minutes") and nxt == "add_detection":
-            off += (" <b>During this incubation</b>, make the detection reagents and the standards for the next "
-                    "pause; keep them at 2-8 C.")
         when = ("right after Start, before the robot moves" if t == 0 else
                 "right after the step before, with no robot motion between" if i and t == before[i - 1]
                 else f"pause after about {t / 60:.1f} min of robot motion")
-        a.append(f"<li><b>{e(op['step'].replace('_', '-'))}</b> <span class=\"m\">({when})</span>: "
-                 f"{e(op['text'])}{off}</li>")
+        parts = [x for x in re.split(r"(?<=[.)])\s+(?=[A-Z])", op["text"]) if x.strip()]
+        body = (e(op["text"]) if len(parts) < 2 else
+                "<ol type=\"a\">" + "".join(f"<li>{e(x)}</li>" for x in parts) + "</ol>")
+        a.append(f"<li><b>{e(op['step'].replace('_', '-'))}</b> <span class=\"m\">({when})</span>:{off} "
+                 f"{body}</li>")
     a.append("<li>Save the run log from the App (Download run log) next to this run's files.</li></ol>")
     a.append("<h3>Operator inputs</h3><ul>" + "".join(
         f"<li><b>{e(x['name'])}</b>: {'OPEN' if x['value'] is None else e(format(x['value'], 'g'))} "

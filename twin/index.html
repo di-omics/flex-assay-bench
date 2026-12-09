@@ -1045,12 +1045,13 @@ function buildPlan() {
       let last;
       if (e.type === 'aspi') last = plunge(end().pl - ml(e.vol));
       else if (e.type === 'disp') { last = plunge(end().pl + ml(e.vol + (e.push_out || 0))); ready = e.push_out === 0; }
-      else {   // mix: aspirate and dispense in place; the last dispense pushes out the tip's default volume
+      else {   // mix: aspirate and dispense in place; the last dispense pushes out the plan's push_out, else the tip's default
+        const po = e.push_out != null ? e.push_out : PIP.push(fam);
         for (let r = 0; r < (e.reps || 1); r++) {
           plunge(end().pl - ml(e.vol));
-          last = plunge(end().pl + ml(e.vol) + (r === (e.reps || 1) - 1 ? ml(PIP.push(fam)) : 0));
+          last = plunge(end().pl + ml(e.vol) + (r === (e.reps || 1) - 1 ? ml(po) : 0));
         }
-        ready = false;
+        ready = po === 0;
       }
       if (last) last.act = 1;
     }

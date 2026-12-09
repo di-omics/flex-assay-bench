@@ -29,7 +29,7 @@
   "id": "ip1_96",
   "title": "IP-One (Gq)",
   "subtitle": "muscarinic M1 (CHRM1), Gq-coupled; reference carbachol; 96-well, HTRF IP-One Gq detection kit (Revvity 62IPAPEB/C/J)",
-  "seconds": 1176.04,
+  "seconds": 1170.04,
   "variants": {
    "clean": "Clean run",
    "fault1": "Missed carry, row B (test-1)"
@@ -39,7 +39,7 @@
   "id": "camp_gs_96",
   "title": "cAMP Gs",
   "subtitle": "beta2-adrenergic (ADRB2), Gs-coupled; reference isoproterenol; 96-well, HTRF cAMP Gs Dynamic kit (Revvity 62AM4PEB/C/J)",
-  "seconds": 1188.85,
+  "seconds": 1182.85,
   "variants": {
    "clean": "Clean run",
    "fault1": "Missed carry, row B (test-1)"
@@ -49,7 +49,7 @@
   "id": "camp_gi_96",
   "title": "cAMP Gi",
   "subtitle": "muscarinic M2 (CHRM2), Gi-coupled; reference carbachol; 96-well, HTRF cAMP Gi kit (Revvity 62AM9PEB/C/J)",
-  "seconds": 1392.53,
+  "seconds": 1386.53,
   "variants": {
    "clean": "Clean run",
    "fault1": "Missed carry, row B (test-1)"
@@ -78,7 +78,7 @@
   "id": "ip1_384",
   "title": "IP-One (Gq)",
   "subtitle": "muscarinic M1 (CHRM1), Gq-coupled; reference carbachol; 384-well, HTRF IP-One Gq detection kit (Revvity 62IPAPEB/C/J)",
-  "seconds": 1653.92,
+  "seconds": 1647.92,
   "variants": {
    "clean": "Clean run",
    "fault1": "Missed carry, row B (test-1)"
@@ -88,7 +88,7 @@
   "id": "camp_gs_384",
   "title": "cAMP Gs",
   "subtitle": "beta2-adrenergic (ADRB2), Gs-coupled; reference isoproterenol; 384-well, HTRF cAMP Gs Dynamic kit (Revvity 62AM4PEB/C/J)",
-  "seconds": 1684.05,
+  "seconds": 1678.05,
   "variants": {
    "clean": "Clean run",
    "fault1": "Missed carry, row B (test-1)"
@@ -98,7 +98,7 @@
   "id": "camp_gi_384",
   "title": "cAMP Gi",
   "subtitle": "muscarinic M2 (CHRM2), Gi-coupled; reference carbachol; 384-well, HTRF cAMP Gi kit (Revvity 62AM9PEB/C/J)",
-  "seconds": 2119.65,
+  "seconds": 2113.65,
   "variants": {
    "clean": "Clean run",
    "fault1": "Missed carry, row B (test-1)"

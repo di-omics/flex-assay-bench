@@ -148,6 +148,8 @@ def _events(plan: dict, sim: Sim) -> tuple[list, list]:
             zs = mix_z.get(p.get("group"), [])
             if k < len(zs):
                 ev["z"] = zs[k]
+            if plan["assay"] != "dye":
+                ev["push_out"] = 0.0    # the assay files mix with their own loop, push_out 0 on every cycle
         elif ct == "dropTipInPlace":
             ev.update(type="drop", slot=L.TRASH_SLOT, group=p["group"])
         else:

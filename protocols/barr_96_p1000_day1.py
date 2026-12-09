@@ -16,7 +16,7 @@ Status: opentrons_simulate passed (opentrons 10.1.0); NOT yet run on a robot.
 # Load (volumes include the dead volume; the loads cover Raise heights up to 0 mm)
 #   res12 A3: eXpress cells: the whole thawed vial in CP reagent (day 1) -- 12100 uL, at the add-cells pause of day 1
 # Recipes
-#   A3: thaw the cell vial at 37 C until a small ice crystal is left, add 0.5 mL pre-warmed CP reagent, pipette gently, then transfer it at once into 11.5 mL pre-warmed CP reagent (p9)
+#   A3: thaw the cell vial at 37 C until a small ice crystal is left, add 0.5 mL pre-warmed CP reagent, pipette gently, then transfer it at once into 11.5 mL pre-warmed CP reagent (p9); then mix gently by inverting
 # Tips: full racks; the protocol takes tips from column 1 of each rack onward. Each day starts every rack at column 1: put in full racks for each day's file.
 # Runtime parameters: Pipette mount (left or right).
 # Raise heights: not offered; the loads cover Raise heights up to 0 mm (the kit's 20 mL of CP reagent and the manual's 60 uL dilution steps leave no room for the dead volumes a lift needs; use the NEST deep-well plate the definition describes, or a measured definition).

@@ -18,7 +18,7 @@ Status: opentrons_simulate passed (opentrons 10.1.0); NOT yet run on a robot.
 #    A3  trash bin
 # Stand-in labware (run Labware Position Check on the plate you use):
 #   STAND-IN (corning_96_wellplate_360ul_flat): the kit's 96-well tissue-culture plate on the Corning 360 uL flat definition (day 2: Labware Position Check on an empty plate of the same type)
-#   STAND-IN (nest_96_wellplate_2ml_deep): the PEKYBIO 2 mL round U-bottom deep-well plate in hand on the NEST 2 mL deep-well definition (a tapered square well): dead volumes and heights assume the NEST well, so use NEST plates or a measured definition for cell runs
+#   STAND-IN (nest_96_wellplate_2ml_deep): the PEKYBIO 2 mL round U-bottom deep-well plate in hand on the NEST 2 mL deep-well definition (a tapered square well): dead volumes and heights assume the NEST well, so use NEST plates or a measured definition for cell runs. The plan is computed for this 2 mL definition only: do not swap in a 1 mL or 500 uL deep-well plate
 # Load (volumes include the dead volume; the loads cover Raise heights up to 0 mm)
 #   res12 A1: CP reagent (Cell Plating Reagent), pre-warmed -- 2000 uL, before Start of day 2
 #   res12 A2: CP reagent + 5.5% DMSO (diluent) -- 5900 uL, before Start of day 2
@@ -33,8 +33,8 @@ Status: opentrons_simulate passed (opentrons 10.1.0); NOT yet run on a robot.
 #   pcr96 H1: test-3 2 mM in DMSO -- 18 uL, before Start of day 2
 # Recipes
 #   A1: from the kit (contents, p7)
-#   A2: 324.5 uL DMSO + 5575.5 uL CP reagent for 5900 uL: the same DMSO as the compound working solutions
-#   A4: 4484 uL Cell Assay Buffer + 1180 uL Substrate Reagent 1 + 236 uL Substrate Reagent 2 (19 parts Cell Assay Buffer + 5 parts Substrate Reagent 1 + 1 part Substrate Reagent 2 (p22)); the working solution is stable up to 8 h at room temperature (p22)
+#   A2: 324.5 uL DMSO + 5575.5 uL CP reagent for 5900 uL: the same DMSO as the compound working solutions; then mix (invert 10 times)
+#   A4: 4484 uL Cell Assay Buffer + 1180 uL Substrate Reagent 1 + 236 uL Substrate Reagent 2 (19 parts Cell Assay Buffer + 5 parts Substrate Reagent 1 + 1 part Substrate Reagent 2 (p22)); then mix (invert 10 times); the working solution is stable up to 8 h at room temperature (p22)
 # Tips: full racks; the protocol takes tips from column 1 of each rack onward. Each day starts every rack at column 1: put in full racks for each day's file.
 # Runtime parameters: Pipette mount (left or right).
 # Raise heights: not offered; the loads cover Raise heights up to 0 mm (the kit's 20 mL of CP reagent and the manual's 60 uL dilution steps leave no room for the dead volumes a lift needs; use the NEST deep-well plate the definition describes, or a measured definition).

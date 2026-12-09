@@ -79,6 +79,7 @@ def test_mix_events_carry_the_mix_height(fresh):
 
 
 def test_dispense_events_carry_the_push_out(fresh):
+    """Every replayed dispense carries the push-out its protocol sends, 0 included (no push-out into the liquid)."""
     for tid in fresh:
         plan, *_ = _plan(tid)
         want = {op["id"]: [tr["push_out"] for tr in op["transfers"]] for op in plan["ops"] if op["op"] == "group"}
@@ -87,7 +88,6 @@ def test_dispense_events_carry_the_push_out(fresh):
             if e["type"] == "disp":
                 got.setdefault(e["group"], []).append(e["push_out"])
         assert got == {g: p for g, p in want.items() if g in got}, tid
-        assert all(p > 0 for ps in got.values() for p in ps), tid       # every transfer pushes out: no ready plunger
 
 
 def test_the_384_well_camp_twins_export(fresh):
@@ -130,3 +130,13 @@ def test_twin_data_flow_is_current(tmp_path):
     for p in DATA.glob("*.json"):
         shutil.copy(p, tmp_path / p.name)
     assert json.loads((DATA / "flow.json").read_text()) == twin.export_flow(tmp_path)
+
+
+def test_assay_mixes_end_without_a_push_out(fresh):
+    """The assay files mix with push_out 0 on every cycle; the dye files use the pipette's own mix."""
+    for tid in fresh:
+        mixes = [e for e in fresh[tid]["events"] if e["type"] == "mix"]
+        if tid.startswith("dye"):
+            assert all("push_out" not in e for e in mixes), tid
+        else:
+            assert mixes and all(e["push_out"] == 0.0 for e in mixes), tid

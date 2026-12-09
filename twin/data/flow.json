@@ -247,56 +247,56 @@
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std0 (at the add-detection pause)",
+      "name": "Std0 (during the last incubation (its pause says when))",
       "where": "A12",
       "uL": 273.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std1 (at the add-detection pause)",
+      "name": "Std1 (during the last incubation (its pause says when))",
       "where": "B12",
       "uL": 273.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std2 (at the add-detection pause)",
+      "name": "Std2 (during the last incubation (its pause says when))",
       "where": "C12",
       "uL": 273.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std3 (at the add-detection pause)",
+      "name": "Std3 (during the last incubation (its pause says when))",
       "where": "D12",
       "uL": 273.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std4 (at the add-detection pause)",
+      "name": "Std4 (during the last incubation (its pause says when))",
       "where": "E12",
       "uL": 273.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std5 (at the add-detection pause)",
+      "name": "Std5 (during the last incubation (its pause says when))",
       "where": "F12",
       "uL": 273.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std6 (at the add-detection pause)",
+      "name": "Std6 (during the last incubation (its pause says when))",
       "where": "G12",
       "uL": 273.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std7 (at the add-detection pause)",
+      "name": "Std7 (during the last incubation (its pause says when))",
       "where": "H12",
       "uL": 273.3
      },
@@ -472,13 +472,8 @@
     },
     {
      "step": "stimulate",
-     "text": "Seal the assay plate, take it off B2 and incubate it 60 min at 37 C (manual p5: 30 min to 2 h, to optimize). Then remove the seal, put the plate back in B2 with A1 at the back left, and resume.",
+     "text": "Seal the assay plate, take it off B2 and incubate it 60 min at 37 C (manual p5: 30 min to 2 h, to optimize). While it incubates, pour the detection reagents into reservoir D2: A4: 2350 uL IP1 d2 reagent working solution (acceptor); A5: 2600 uL IP1 Tb cryptate antibody working solution (donor); A6: 900 uL Lysis & Detection Buffer (negative controls, instead of the acceptor). Filter a cryptate working solution made from frozen stock before use (manual p2). Load the standards into column 12 of the dilution plate (C2): 273.3 uL of each, Std0 in A12 down to Std7 in H12. Then remove the seal, put the plate back in B2 with A1 at the back left, and resume.",
      "offdeck_min": 60
-    },
-    {
-     "step": "add_detection",
-     "text": "Add the detection reagents now, each in its own trough of reservoir D2: A4: 2350 uL IP1 d2 reagent working solution (acceptor); A5: 2600 uL IP1 Tb cryptate antibody working solution (donor); A6: 900 uL Lysis & Detection Buffer (negative controls, instead of the acceptor). Recipe: each in its own vial: 1 volume reconstituted reagent + 5 volumes Lysis & Detection Buffer 5 (1,000-test kit, 6X stocks), or + 19 volumes Lysis & Detection Buffer 6 (20,000 and 100,000-test kits, 20X stocks) (manual p3). Storage: working solutions keep up to 6 days at 2-8 C (manual p2): keep them at 2-8 C until you pour them. Filter a cryptate working solution made from frozen stock before use (manual p2). Load the standards now too: 273.3 uL of each into column 12 of the dilution plate (C2), Std0 in A12 down to Std7 in H12. Then resume.",
-     "offdeck_min": null
     },
     {
      "step": "detect",
@@ -542,56 +537,56 @@
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std0 (at the add-detection pause)",
+      "name": "Std0 (during the last incubation (its pause says when))",
       "where": "A12",
       "uL": 138.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std1 (at the add-detection pause)",
+      "name": "Std1 (during the last incubation (its pause says when))",
       "where": "B12",
       "uL": 138.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std2 (at the add-detection pause)",
+      "name": "Std2 (during the last incubation (its pause says when))",
       "where": "C12",
       "uL": 138.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std3 (at the add-detection pause)",
+      "name": "Std3 (during the last incubation (its pause says when))",
       "where": "D12",
       "uL": 138.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std4 (at the add-detection pause)",
+      "name": "Std4 (during the last incubation (its pause says when))",
       "where": "E12",
       "uL": 138.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std5 (at the add-detection pause)",
+      "name": "Std5 (during the last incubation (its pause says when))",
       "where": "F12",
       "uL": 138.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std6 (at the add-detection pause)",
+      "name": "Std6 (during the last incubation (its pause says when))",
       "where": "G12",
       "uL": 138.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std7 (at the add-detection pause)",
+      "name": "Std7 (during the last incubation (its pause says when))",
       "where": "H12",
       "uL": 138.3
      },
@@ -767,13 +762,8 @@
     },
     {
      "step": "stimulate",
-     "text": "Seal the assay plate, take it off B2 and incubate it 30 min at 37 C (manual p6: the appropriate time; 30 min is a starting point). Then remove the seal, put the plate back in B2 with A1 at the back left, and resume.",
+     "text": "Seal the assay plate, take it off B2 and incubate it 30 min at 37 C (manual p6: the appropriate time; 30 min is a starting point). While it incubates, pour the detection reagents into reservoir D2: A4: 3500 uL cAMP-d2 working solution (acceptor); A5: 3900 uL anti-cAMP Eu cryptate working solution (donor); A6: 1100 uL Lysis & Detection Buffer (negative controls, instead of the acceptor). Filter a cryptate working solution made from frozen stock before use (manual p2). Load the standards into column 12 of the dilution plate (C2): 138.3 uL of each, Std0 in A12 down to Std7 in H12. Then remove the seal, put the plate back in B2 with A1 at the back left, and resume.",
      "offdeck_min": 30
-    },
-    {
-     "step": "add_detection",
-     "text": "Add the detection reagents now, each in its own trough of reservoir D2: A4: 3500 uL cAMP-d2 working solution (acceptor); A5: 3900 uL anti-cAMP Eu cryptate working solution (donor); A6: 1100 uL Lysis & Detection Buffer (negative controls, instead of the acceptor). Recipe: each conjugate in its own vial: 1 volume reconstituted reagent + 4 volumes Lysis & Detection Buffer 1 (1,000-test kit, 5X stocks), or + 19 volumes Lysis & Detection Buffer 2 (20,000 and 100,000-test kits, 20X stocks) (manual p2-p3). Storage: working solutions: 2-8 C, use within 24 h, do not freeze (manual p2): keep them at 2-8 C until you pour them. Filter a cryptate working solution made from frozen stock before use (manual p2). Load the standards now too: 138.3 uL of each into column 12 of the dilution plate (C2), Std0 in A12 down to Std7 in H12. Then resume.",
-     "offdeck_min": null
     },
     {
      "step": "detect",
@@ -844,56 +834,56 @@
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std0 (at the add-detection pause)",
+      "name": "Std0 (during the last incubation (its pause says when))",
       "where": "A12",
       "uL": 138.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std1 (at the add-detection pause)",
+      "name": "Std1 (during the last incubation (its pause says when))",
       "where": "B12",
       "uL": 138.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std2 (at the add-detection pause)",
+      "name": "Std2 (during the last incubation (its pause says when))",
       "where": "C12",
       "uL": 138.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std3 (at the add-detection pause)",
+      "name": "Std3 (during the last incubation (its pause says when))",
       "where": "D12",
       "uL": 138.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std4 (at the add-detection pause)",
+      "name": "Std4 (during the last incubation (its pause says when))",
       "where": "E12",
       "uL": 138.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std5 (at the add-detection pause)",
+      "name": "Std5 (during the last incubation (its pause says when))",
       "where": "F12",
       "uL": 138.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std6 (at the add-detection pause)",
+      "name": "Std6 (during the last incubation (its pause says when))",
       "where": "G12",
       "uL": 138.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std7 (at the add-detection pause)",
+      "name": "Std7 (during the last incubation (its pause says when))",
       "where": "H12",
       "uL": 138.3
      },
@@ -1081,13 +1071,8 @@
     },
     {
      "step": "forskolin",
-     "text": "Seal the assay plate, take it off B2 and incubate it 30 min at 37 C (manual p6 step 5). Then remove the seal, put the plate back in B2 with A1 at the back left, and resume.",
+     "text": "Seal the assay plate, take it off B2 and incubate it 30 min at 37 C (manual p6 step 5). While it incubates, pour the detection reagents into reservoir D2: A4: 3500 uL anti-cAMP d2 working solution (acceptor); A5: 3900 uL cAMP Eu cryptate working solution (donor); A6: 1100 uL Lysis & Detection Buffer (negative controls, instead of the acceptor). Load the standards into column 12 of the dilution plate (C2): 138.3 uL of each, Std0 in A12 down to Std7 in H12. Then remove the seal, put the plate back in B2 with A1 at the back left, and resume.",
      "offdeck_min": 30
-    },
-    {
-     "step": "add_detection",
-     "text": "Add the detection reagents now, each in its own trough of reservoir D2: A4: 3500 uL anti-cAMP d2 working solution (acceptor); A5: 3900 uL cAMP Eu cryptate working solution (donor); A6: 1100 uL Lysis & Detection Buffer (negative controls, instead of the acceptor). Recipe: each conjugate in its own vial: 1 volume reconstituted reagent + 4 volumes Lysis & Detection Buffer 8 (1,000-test kit, 5X stocks), or + 19 volumes (20,000 and 100,000-test kits, 20X stocks) (manual p2-p3). Storage: working solutions: 2-8 C, use within 24 h, do not freeze (manual p2): keep them at 2-8 C until you pour them. Load the standards now too: 138.3 uL of each into column 12 of the dilution plate (C2), Std0 in A12 down to Std7 in H12. Then resume.",
-     "offdeck_min": null
     },
     {
      "step": "detect",
@@ -1456,56 +1441,56 @@
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std0 (at the add-detection pause)",
+      "name": "Std0 (during the last incubation (its pause says when))",
       "where": "A12",
       "uL": 119.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std1 (at the add-detection pause)",
+      "name": "Std1 (during the last incubation (its pause says when))",
       "where": "B12",
       "uL": 119.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std2 (at the add-detection pause)",
+      "name": "Std2 (during the last incubation (its pause says when))",
       "where": "C12",
       "uL": 119.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std3 (at the add-detection pause)",
+      "name": "Std3 (during the last incubation (its pause says when))",
       "where": "D12",
       "uL": 119.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std4 (at the add-detection pause)",
+      "name": "Std4 (during the last incubation (its pause says when))",
       "where": "E12",
       "uL": 119.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std5 (at the add-detection pause)",
+      "name": "Std5 (during the last incubation (its pause says when))",
       "where": "F12",
       "uL": 119.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std6 (at the add-detection pause)",
+      "name": "Std6 (during the last incubation (its pause says when))",
       "where": "G12",
       "uL": 119.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std7 (at the add-detection pause)",
+      "name": "Std7 (during the last incubation (its pause says when))",
       "where": "H12",
       "uL": 119.3
      },
@@ -1655,13 +1640,8 @@
     },
     {
      "step": "stimulate",
-     "text": "Seal the assay plate, take it off B2 and incubate it 60 min at 37 C (manual p5: 30 min to 2 h, to optimize). Then remove the seal, put the plate back in B2 with A1 at the back left, and resume.",
+     "text": "Seal the assay plate, take it off B2 and incubate it 60 min at 37 C (manual p5: 30 min to 2 h, to optimize). While it incubates, pour the detection reagents into reservoir D2: A4: 1300 uL IP1 d2 reagent working solution (acceptor); A5: 1400 uL IP1 Tb cryptate antibody working solution (donor); A6: 750 uL Lysis & Detection Buffer (negative controls, instead of the acceptor). Filter a cryptate working solution made from frozen stock before use (manual p2). Load the standards into column 12 of the dilution plate (C2): 119.3 uL of each, Std0 in A12 down to Std7 in H12. Then remove the seal, put the plate back in B2 with A1 at the back left, and resume.",
      "offdeck_min": 60
-    },
-    {
-     "step": "add_detection",
-     "text": "Add the detection reagents now, each in its own trough of reservoir D2: A4: 1300 uL IP1 d2 reagent working solution (acceptor); A5: 1400 uL IP1 Tb cryptate antibody working solution (donor); A6: 750 uL Lysis & Detection Buffer (negative controls, instead of the acceptor). Recipe: each in its own vial: 1 volume reconstituted reagent + 5 volumes Lysis & Detection Buffer 5 (1,000-test kit, 6X stocks), or + 19 volumes Lysis & Detection Buffer 6 (20,000 and 100,000-test kits, 20X stocks) (manual p3). Storage: working solutions keep up to 6 days at 2-8 C (manual p2): keep them at 2-8 C until you pour them. Filter a cryptate working solution made from frozen stock before use (manual p2). Load the standards now too: 119.3 uL of each into column 12 of the dilution plate (C2), Std0 in A12 down to Std7 in H12. Then resume.",
-     "offdeck_min": null
     },
     {
      "step": "detect",
@@ -1725,56 +1705,56 @@
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std0 (at the add-detection pause)",
+      "name": "Std0 (during the last incubation (its pause says when))",
       "where": "A12",
       "uL": 83.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std1 (at the add-detection pause)",
+      "name": "Std1 (during the last incubation (its pause says when))",
       "where": "B12",
       "uL": 83.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std2 (at the add-detection pause)",
+      "name": "Std2 (during the last incubation (its pause says when))",
       "where": "C12",
       "uL": 83.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std3 (at the add-detection pause)",
+      "name": "Std3 (during the last incubation (its pause says when))",
       "where": "D12",
       "uL": 83.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std4 (at the add-detection pause)",
+      "name": "Std4 (during the last incubation (its pause says when))",
       "where": "E12",
       "uL": 83.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std5 (at the add-detection pause)",
+      "name": "Std5 (during the last incubation (its pause says when))",
       "where": "F12",
       "uL": 83.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std6 (at the add-detection pause)",
+      "name": "Std6 (during the last incubation (its pause says when))",
       "where": "G12",
       "uL": 83.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std7 (at the add-detection pause)",
+      "name": "Std7 (during the last incubation (its pause says when))",
       "where": "H12",
       "uL": 83.3
      },
@@ -1924,13 +1904,8 @@
     },
     {
      "step": "stimulate",
-     "text": "Seal the assay plate, take it off B2 and incubate it 30 min at 37 C (manual p6: the appropriate time; 30 min is a starting point). Then remove the seal, put the plate back in B2 with A1 at the back left, and resume.",
+     "text": "Seal the assay plate, take it off B2 and incubate it 30 min at 37 C (manual p6: the appropriate time; 30 min is a starting point). While it incubates, pour the detection reagents into reservoir D2: A4: 1700 uL cAMP-d2 working solution (acceptor); A5: 1850 uL anti-cAMP Eu cryptate working solution (donor); A6: 800 uL Lysis & Detection Buffer (negative controls, instead of the acceptor). Filter a cryptate working solution made from frozen stock before use (manual p2). Load the standards into column 12 of the dilution plate (C2): 83.3 uL of each, Std0 in A12 down to Std7 in H12. Then remove the seal, put the plate back in B2 with A1 at the back left, and resume.",
      "offdeck_min": 30
-    },
-    {
-     "step": "add_detection",
-     "text": "Add the detection reagents now, each in its own trough of reservoir D2: A4: 1700 uL cAMP-d2 working solution (acceptor); A5: 1850 uL anti-cAMP Eu cryptate working solution (donor); A6: 800 uL Lysis & Detection Buffer (negative controls, instead of the acceptor). Recipe: each conjugate in its own vial: 1 volume reconstituted reagent + 4 volumes Lysis & Detection Buffer 1 (1,000-test kit, 5X stocks), or + 19 volumes Lysis & Detection Buffer 2 (20,000 and 100,000-test kits, 20X stocks) (manual p2-p3). Storage: working solutions: 2-8 C, use within 24 h, do not freeze (manual p2): keep them at 2-8 C until you pour them. Filter a cryptate working solution made from frozen stock before use (manual p2). Load the standards now too: 83.3 uL of each into column 12 of the dilution plate (C2), Std0 in A12 down to Std7 in H12. Then resume.",
-     "offdeck_min": null
     },
     {
      "step": "detect",
@@ -2001,56 +1976,56 @@
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std0 (at the add-detection pause)",
+      "name": "Std0 (during the last incubation (its pause says when))",
       "where": "A12",
       "uL": 83.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std1 (at the add-detection pause)",
+      "name": "Std1 (during the last incubation (its pause says when))",
       "where": "B12",
       "uL": 83.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std2 (at the add-detection pause)",
+      "name": "Std2 (during the last incubation (its pause says when))",
       "where": "C12",
       "uL": 83.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std3 (at the add-detection pause)",
+      "name": "Std3 (during the last incubation (its pause says when))",
       "where": "D12",
       "uL": 83.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std4 (at the add-detection pause)",
+      "name": "Std4 (during the last incubation (its pause says when))",
       "where": "E12",
       "uL": 83.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std5 (at the add-detection pause)",
+      "name": "Std5 (during the last incubation (its pause says when))",
       "where": "F12",
       "uL": 83.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std6 (at the add-detection pause)",
+      "name": "Std6 (during the last incubation (its pause says when))",
       "where": "G12",
       "uL": 83.3
      },
      {
       "labware": "deep96",
       "label": "Dilution plate",
-      "name": "Std7 (at the add-detection pause)",
+      "name": "Std7 (during the last incubation (its pause says when))",
       "where": "H12",
       "uL": 83.3
      },
@@ -2212,13 +2187,8 @@
     },
     {
      "step": "forskolin",
-     "text": "Seal the assay plate, take it off B2 and incubate it 30 min at 37 C (manual p6 step 5). Then remove the seal, put the plate back in B2 with A1 at the back left, and resume.",
+     "text": "Seal the assay plate, take it off B2 and incubate it 30 min at 37 C (manual p6 step 5). While it incubates, pour the detection reagents into reservoir D2: A4: 1700 uL anti-cAMP d2 working solution (acceptor); A5: 1850 uL cAMP Eu cryptate working solution (donor); A6: 800 uL Lysis & Detection Buffer (negative controls, instead of the acceptor). Load the standards into column 12 of the dilution plate (C2): 83.3 uL of each, Std0 in A12 down to Std7 in H12. Then remove the seal, put the plate back in B2 with A1 at the back left, and resume.",
      "offdeck_min": 30
-    },
-    {
-     "step": "add_detection",
-     "text": "Add the detection reagents now, each in its own trough of reservoir D2: A4: 1700 uL anti-cAMP d2 working solution (acceptor); A5: 1850 uL cAMP Eu cryptate working solution (donor); A6: 800 uL Lysis & Detection Buffer (negative controls, instead of the acceptor). Recipe: each conjugate in its own vial: 1 volume reconstituted reagent + 4 volumes Lysis & Detection Buffer 8 (1,000-test kit, 5X stocks), or + 19 volumes (20,000 and 100,000-test kits, 20X stocks) (manual p2-p3). Storage: working solutions: 2-8 C, use within 24 h, do not freeze (manual p2): keep them at 2-8 C until you pour them. Load the standards now too: 83.3 uL of each into column 12 of the dilution plate (C2), Std0 in A12 down to Std7 in H12. Then resume.",
-     "offdeck_min": null
     },
     {
      "step": "detect",

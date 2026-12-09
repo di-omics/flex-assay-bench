@@ -602,12 +602,16 @@ def build(cfg: Config) -> dict:
                      f"({k.get('stim_minutes_range', 'kit: 90 min at 37 C')}). Return it to {L.DECK['assay']} "
                      "in the same orientation, then resume.", stim, where, day=day2)
         elif htrf:
-            meanwhile = ("Meanwhile make the forskolin working solution (just before use, manual p2) and fill "
-                         "{loads}. " if assay == "camp_gi" else "")
+            filt = f" {k['cryptate_filter'][0].upper()}{k['cryptate_filter'][1:]}." if k.get("cryptate_filter") else ""
+            detect = (f" While it incubates, pour the detection reagents into reservoir {L.DECK['reservoir']}: "
+                      f"{{loads}}.{filt} Load the standards into column 12 of the dilution plate "
+                      f"({L.DECK['dilution']}): {{standards}} uL of each, Std0 in A12 down to Std7 in H12.")
+            meanwhile = (" Meanwhile make the forskolin working solution (just before use, manual p2) and fill "
+                         "{loads}." if assay == "camp_gi" else detect)
             ob.pause("stimulate", f"Seal the assay plate, take it off {L.DECK['assay']} and incubate it {stim:g} min "
-                     f"at 37 C ({STIM_SOURCE[assay]}). {meanwhile}Then remove the seal, put the plate back in "
+                     f"at 37 C ({STIM_SOURCE[assay]}).{meanwhile} Then remove the seal, put the plate back in "
                      f"{L.DECK['assay']} with A1 at the back left, and resume.", stim, where, day=day2,
-                     fill=["A7"] if assay == "camp_gi" else None)
+                     fill=["A7"] if assay == "camp_gi" else ["A4", "A5", "A6"])
         else:
             ob.pause("stimulate", f"Take the assay plate off {L.DECK['assay']}, put its lid on and incubate it "
                      f"{stim:g} min at 37 C ({STIM_SOURCE[assay]}). Then take the lid off, put the plate back in "
@@ -643,21 +647,15 @@ def build(cfg: Config) -> dict:
             fsk_min = cfg.fsk_minutes or k["fsk_minutes_default"]
             if ready:
                 ob.pause("forskolin", f"Seal the assay plate, take it off {L.DECK['assay']} and incubate it "
-                         f"{fsk_min:g} min at 37 C (manual p6 step 5). Then remove the seal, put the plate back in "
-                         f"{L.DECK['assay']} with A1 at the back left, and resume.", fsk_min, "37 C", day=day2)
+                         f"{fsk_min:g} min at 37 C (manual p6 step 5).{detect} Then remove the seal, put the plate "
+                         f"back in {L.DECK['assay']} with A1 at the back left, and resume.", fsk_min, "37 C",
+                         day=day2, fill=["A4", "A5", "A6"])
             else:
                 ob.pause("forskolin", f"Seal, incubate {fsk_min:g} min at 37 C (kit step 5), return, resume.",
                          fsk_min, "37 C", day=day2)
 
         if htrf:
-            if ready:   # detection reagents go in only now; the standards right before them
-                filt = f" {k['cryptate_filter'][0].upper()}{k['cryptate_filter'][1:]}." if k.get("cryptate_filter") else ""
-                ob.pause("add_detection", "Add the detection reagents now, each in its own trough of reservoir "
-                         f"{L.DECK['reservoir']}: {{loads}}. Recipe: {k['detection_recipe']}. Storage: "
-                         f"{k['detection_stability']}: keep them at 2-8 C until you pour them.{filt} Load the "
-                         f"standards now too: {{standards}} uL of each into column 12 of the dilution plate "
-                         f"({L.DECK['dilution']}), Std0 in A12 down to Std7 in H12. Then resume.",
-                         None, "deck", day=day2, fill=["A4", "A5", "A6"])
+            if ready:   # the standards right before the detection reagents, both loaded during the last incubation
                 standards()
             before = sum(x for n, x in v.items() if n in ("cells", "compound", "forskolin"))
             std_before = tot
@@ -791,6 +789,11 @@ def _ready_facts(cfg: Config, k: dict, plan: dict, lift: float, dead: dict, min_
                                "curve's IC10 and IC90" + (f"; {k['plate_96']}" if cfg.fmt == "96" else "")})
         inputs.append({"name": "stimulation (min)", "value": cfg.stim_minutes or k["stim_minutes_default"],
                        "note": STIM_SOURCE[cfg.assay]})
+        ref = next((c for c in cfg.compounds if c.role == "reference"), None)
+        if cfg.assay == "ip1" and ref is not None:
+            inputs.append({"name": f"{ref.name} top dose (uM)", "value": ref.top_final_uM,
+                           "note": "open call: check the cell line's EC50 first; at an EC50 of 1 uM, a 10 uM top "
+                                   "reaches about 90 percent of the maximum"})
     else:
         inputs.append({"name": "plating time (h)", "value": cfg.plating_hours,
                        "note": "kit p9: 24 or 48 h, per the cell-line datasheet"})
@@ -805,5 +808,5 @@ def _ready_facts(cfg: Config, k: dict, plan: dict, lift: float, dead: dict, min_
             "lift_note": why_lift, "over_tip_mm": OVER_TIP_MM, "dead_uL": dead, "min_load_uL": min_load,
             "standards_need_uL": std_need, "stand_ins": stand_ins, "operator_inputs": inputs,
             "cells_ok": cfg.fmt != "384",
-            "cells_note": ("WATER RUNS ONLY: the 384 low-volume plate needs a measured definition before cells"
-                           if cfg.fmt == "384" else "")}
+            "cells_note": ("WATER RUNS ONLY, on a standard-depth Corning 384 flat plate: the kits' low-volume "
+                           "plate needs a measured definition first" if cfg.fmt == "384" else "")}

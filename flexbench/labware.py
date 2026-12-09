@@ -148,12 +148,14 @@ def inner_height_mm(lw: str, volume_ul: float) -> float:
 STAND_IN = {
     "plate96": "a white solid 96-well plate (full area) on the Corning 360 uL flat definition",
     "plate96s": "a second white solid 96-well plate (HTRF standards) on the Corning 360 uL flat definition",
-    "plate384": "the kits' 384-well low-volume white plate (e.g. Greiner 784075) on a standard-volume Corning 384 "
-                "definition: its wells are shallower and narrower, so heights in it are not known. WATER RUNS ONLY "
-                "until a measured definition replaces it",
+    "plate384": "a standard-depth Corning 384 flat plate that matches the definition (3640, 3662, 3680, 3700, "
+                "3701 or 3702). The kits' 384-well low-volume white plate (e.g. Greiner 784075) has a higher floor "
+                "and narrower wells: never put it here before it has a measured definition, or the tips will hit its "
+                "floor. WATER RUNS ONLY until a measured definition replaces it",
     "deep96": "the PEKYBIO 2 mL round U-bottom deep-well plate in hand on the NEST 2 mL deep-well definition (a "
               "tapered square well): dead volumes and heights assume the NEST well, so use NEST plates or a "
-              "measured definition for cell runs",
+              "measured definition for cell runs. The plan is computed for this 2 mL definition only: do not swap "
+              "in a 1 mL or 500 uL deep-well plate",
 }
 
 
