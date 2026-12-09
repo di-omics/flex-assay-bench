@@ -95,11 +95,6 @@
      "t200",
      "opentrons_flex_96_filtertiprack_200ul",
      "B1"
-    ],
-    [
-     "t200",
-     "opentrons_flex_96_filtertiprack_200ul",
-     "C1"
     ]
    ]
   },
@@ -193,6 +188,16 @@
      "t50",
      "opentrons_flex_96_filtertiprack_50ul",
      "B1"
+    ],
+    [
+     "t50",
+     "opentrons_flex_96_filtertiprack_50ul",
+     "C1"
+    ],
+    [
+     "t50",
+     "opentrons_flex_96_filtertiprack_50ul",
+     "C3"
     ]
    ]
   },
@@ -239,14 +244,24 @@
      "A2"
     ],
     [
+     "t50",
+     "opentrons_flex_96_filtertiprack_50ul",
+     "B1"
+    ],
+    [
      "t200",
      "opentrons_flex_96_filtertiprack_200ul",
-     "B1"
+     "C1"
+    ],
+    [
+     "t200",
+     "opentrons_flex_96_filtertiprack_200ul",
+     "C3"
     ],
     [
      "t1000",
      "opentrons_flex_96_filtertiprack_1000ul",
-     "C1"
+     "D3"
     ]
    ]
   },
@@ -342,9 +357,14 @@
      "B1"
     ],
     [
+     "t200",
+     "opentrons_flex_96_filtertiprack_200ul",
+     "C1"
+    ],
+    [
      "t1000",
      "opentrons_flex_96_filtertiprack_1000ul",
-     "C1"
+     "C3"
     ]
    ]
   },
