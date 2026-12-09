@@ -55,6 +55,32 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 .speed{display:flex;gap:4px}
 .now{margin-top:10px;font-size:15px;min-height:48px}
 .now b{font-weight:500}
+.parts{display:flex;flex-wrap:wrap;gap:2px 18px;margin:0;font-size:13px;color:var(--mute)}
+.parts div{display:flex;gap:5px}
+.parts dt,.parts dd{margin:0}
+.parts dd{color:var(--ink);font-variant-numeric:tabular-nums}
+.more{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:28px 40px;padding-top:22px;padding-bottom:30px;border-top:1px solid var(--rule)}
+.more h2{font-weight:500;font-size:15px;margin:0 0 4px}
+.more h3{font-weight:500;font-size:14px;margin:16px 0 4px}
+#ledgerp{grid-column:1/-1}
+.sim{font-size:12px;letter-spacing:.06em;color:var(--mute);margin:0 0 10px}
+.note{font-size:13px;color:var(--mute);margin:8px 0;max-width:90ch}
+.rows{list-style:none;margin:0;padding:0;font-size:14px}
+.rows li{display:flex;justify-content:space-between;gap:14px;padding:5px 0;border-bottom:1px solid var(--rule)}
+.rows li>span:last-child{flex:none;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--mute)}
+.rows .p{color:var(--mute)}
+.decks{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.decks figure{margin:0}
+.decks svg{display:block;width:100%;height:auto}
+.decks figcaption{font-size:14px;color:var(--mute);margin-top:4px}
+.decks figcaption b{font-weight:500;color:var(--ink)}
+.led{list-style:none;margin:0;padding:0;font-size:13px;border-top:1px solid var(--rule);display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));column-gap:36px}
+.led.long{max-height:440px;overflow-y:auto}
+.led li{padding:6px 0;border-bottom:1px solid var(--rule)}
+.led b{font-weight:500}
+.led .v{font-variant-numeric:tabular-nums}
+.led .s{display:block;color:var(--mute);font-size:12px;overflow-wrap:anywhere}
+details summary{cursor:pointer;font-size:14px;margin:12px 0 6px}
 aside h2{font-weight:500;font-size:15px;margin:0 0 8px}
 aside h2+p{margin-top:0}
 .platebox{border:1px solid var(--rule);border-radius:4px;padding:10px 8px 6px}
@@ -74,7 +100,8 @@ footer{border-top:1px solid var(--rule);padding-top:16px;padding-bottom:36px;fon
 footer p{margin:4px 0;max-width:90ch}
 footer b{font-weight:500;color:var(--ink)}
 code{font-family:Menlo,Consolas,monospace;font-size:13px;overflow-wrap:anywhere}
-@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}.stage{height:58vh;min-height:320px}.log{max-height:none}}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}.stage{height:58vh;min-height:320px}.log{max-height:none}.more{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.decks{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.stage{height:auto;aspect-ratio:1/1.1;min-height:0}}
 @media(max-width:600px){header{padding-top:18px}.transport{grid-template-columns:auto minmax(0,1fr) auto}.clock{display:none}.speed button{padding:0 9px}.views{left:10px;right:10px;justify-content:flex-end}.views button{padding:0 9px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
@@ -118,6 +145,7 @@ code{font-family:Menlo,Consolas,monospace;font-size:13px;overflow-wrap:anywhere}
       </div>
     </div>
     <div class="now" id="now"></div>
+    <dl class="parts" id="parts" aria-label="Moving parts"></dl>
   </section>
   <aside>
     <h2>Top camera</h2>
@@ -128,9 +156,17 @@ code{font-family:Menlo,Consolas,monospace;font-size:13px;overflow-wrap:anywhere}
     <ol class="log" id="log" aria-label="Run log"></ol>
   </aside>
 </main>
+<section class="band more" aria-label="Deck layout, material flow and geometry">
+  <div id="layoutp"><h2>Deck layout</h2><div id="layout"></div></div>
+  <div id="flowp"><h2>Material flow</h2><div id="flow"></div></div>
+  <div id="ledgerp"><h2>Geometry ledger</h2><div id="ledger"></div></div>
+</section>
 <footer class="band" id="foot">
   <p>Simulated: the timing model, not the robot's clock. After the first real run the robot's own log replaces it.</p>
 </footer>
+<!-- the geometry ledger's values the page draws with (flexbench/geometry.py; sync with geometry.sync_page) and the protocols' load name per twin kind -->
+<script type="application/json" id="ledger-values">{"robot.width":870,"robot.depth":690,"robot.height":840,"screen.diagonal":177.8,"screen.aspect":1.629,"body.deck_height":165,"body.roof":78,"body.post":44,"gantry.beam_z":350,"door.open_deg":75,"door.pane_w":782,"door.pane_h":718,"side.window_w":561,"side.window_h":646,"pip.body_height":300,"pip.nozzle_r":2.05,"carriage.to_nozzle_x":21.5,"carriage.to_nozzle_y":76.5,"carriage.body_w":112,"carriage.body_h":390,"mount.left.x":-13.5,"mount.left.y":-60.5,"mount.right.x":40.5,"grip.jaw_min":60,"grip.jaw_max":92,"grip.body_w":56,"grip.body_d":120,"grip.paddle_h":30,"trashbin.outer_x":246.5,"trashbin.outer_y":91.5,"deck.corner_x":-204.31,"deck.corner_y":-76.59,"deck.extent_x":854.995,"deck.extent_y":581.74,"deck.cal_square":20,"slot.box_x":128,"slot.box_y":86,"slot.pitch_x":164,"slot.pitch_y":107,"trash.dx":-6.25,"trash.dy":4,"trash.area_x":225,"trash.area_y":78,"trash.area_z":40,"trash.adapter_z":40,"trash.center_y":364,"trash.spot_right_x":412.25,"trash.spot_left_x":359.25,"motion.speed":400,"motion.arc_general":10,"motion.arc_in_labware":5,"home.left.x":455.7,"home.left.y":417.3,"home.left.z":250,"home.jaw.x":581.25,"home.jaw.y":406.725,"home.jaw.z":166.025,"slot.A1.x":0,"slot.A1.y":321,"slot.A2.x":164,"slot.A2.y":321,"slot.A3.x":328,"slot.A3.y":321,"slot.B1.x":0,"slot.B1.y":214,"slot.B2.x":164,"slot.B2.y":214,"slot.B3.x":328,"slot.B3.y":214,"slot.C1.x":0,"slot.C1.y":107,"slot.C2.x":164,"slot.C2.y":107,"slot.C3.x":328,"slot.C3.y":107,"slot.D1.x":0,"slot.D1.y":0,"slot.D2.x":164,"slot.D2.y":0,"slot.D3.x":328,"slot.D3.y":0,"motion.vmax.x":350,"motion.vmax.y":300,"motion.vmax.z":100,"motion.vmax.p":70,"motion.acc.x":800,"motion.acc.y":600,"motion.acc.z":150,"motion.acc.p":100,"motion.disc.x":10,"motion.disc.y":10,"motion.disc.z":5,"motion.disc.p":10,"pip.p1000.nozzle_x":-8,"pip.p1000.nozzle_y":-16,"pip.p1000.pitch":9,"pip.p1000.span":63,"pip.p1000.bbox_x0":-38.5,"pip.p1000.bbox_x1":11.5,"pip.p1000.bbox_y0":0,"pip.p1000.bbox_y1":-95,"pip.p1000.plunger_top":0,"pip.p1000.plunger_bottom":71.5,"pip.p1000.plunger_blowout":76.5,"pip.p1000.plunger_drop":91.5,"pip.p1000.ul_per_mm":15.904,"pip.p1000.press_mm":13,"pip.p1000.press_speed":10,"pip.p1000.eject_speed":10,"pip.p1000.push_default.t1000":20,"pip.p1000.push_default.t200":5,"pip.p1000.push_default.t50":7,"pip.p50.nozzle_x":-8,"pip.p50.nozzle_y":-16,"pip.p50.pitch":9,"pip.p50.span":63,"pip.p50.bbox_x0":-38.5,"pip.p50.bbox_x1":11.5,"pip.p50.bbox_y0":0,"pip.p50.bbox_y1":-95,"pip.p50.plunger_top":0,"pip.p50.plunger_bottom":71.5,"pip.p50.plunger_blowout":76.5,"pip.p50.plunger_drop":91.5,"pip.p50.ul_per_mm":0.785,"pip.p50.press_mm":13,"pip.p50.press_speed":10,"pip.p50.eject_speed":10,"pip.p50.push_default.t20":2,"pip.p50.push_default.t50":2,"lw.corning_96_wellplate_360ul_flat.x":127.76,"lw.corning_96_wellplate_360ul_flat.y":85.47,"lw.corning_96_wellplate_360ul_flat.z":14.22,"lw.corning_96_wellplate_360ul_flat.corner_x":0,"lw.corning_96_wellplate_360ul_flat.corner_y":0,"lw.corning_96_wellplate_360ul_flat.corner_z":0,"lw.corning_96_wellplate_360ul_flat.a1_x":14.38,"lw.corning_96_wellplate_360ul_flat.a1_y":74.24,"lw.corning_96_wellplate_360ul_flat.bottom":3.55,"lw.corning_96_wellplate_360ul_flat.depth":10.67,"lw.corning_96_wellplate_360ul_flat.diameter":6.86,"lw.corning_96_wellplate_360ul_flat.pitch_x":9,"lw.corning_96_wellplate_360ul_flat.pitch_y":9,"lw.corning_96_wellplate_360ul_flat.rows":"8 x 12","lw.corning_384_wellplate_112ul_flat.x":127.76,"lw.corning_384_wellplate_112ul_flat.y":85.47,"lw.corning_384_wellplate_112ul_flat.z":14.22,"lw.corning_384_wellplate_112ul_flat.corner_x":0,"lw.corning_384_wellplate_112ul_flat.corner_y":0,"lw.corning_384_wellplate_112ul_flat.corner_z":0,"lw.corning_384_wellplate_112ul_flat.a1_x":12.12,"lw.corning_384_wellplate_112ul_flat.a1_y":76.49,"lw.corning_384_wellplate_112ul_flat.bottom":2.79,"lw.corning_384_wellplate_112ul_flat.depth":11.43,"lw.corning_384_wellplate_112ul_flat.well_x":3.63,"lw.corning_384_wellplate_112ul_flat.well_y":3.63,"lw.corning_384_wellplate_112ul_flat.pitch_x":4.5,"lw.corning_384_wellplate_112ul_flat.pitch_y":4.5,"lw.corning_384_wellplate_112ul_flat.rows":"16 x 24","lw.nest_96_wellplate_2ml_deep.x":127.6,"lw.nest_96_wellplate_2ml_deep.y":85.3,"lw.nest_96_wellplate_2ml_deep.z":41,"lw.nest_96_wellplate_2ml_deep.corner_x":0,"lw.nest_96_wellplate_2ml_deep.corner_y":0,"lw.nest_96_wellplate_2ml_deep.corner_z":0,"lw.nest_96_wellplate_2ml_deep.a1_x":14.3,"lw.nest_96_wellplate_2ml_deep.a1_y":74.15,"lw.nest_96_wellplate_2ml_deep.bottom":3,"lw.nest_96_wellplate_2ml_deep.depth":38,"lw.nest_96_wellplate_2ml_deep.well_x":8.2,"lw.nest_96_wellplate_2ml_deep.well_y":8.2,"lw.nest_96_wellplate_2ml_deep.pitch_x":9,"lw.nest_96_wellplate_2ml_deep.pitch_y":9,"lw.nest_96_wellplate_2ml_deep.rows":"8 x 12","lw.nest_96_wellplate_100ul_pcr_full_skirt.x":127.76,"lw.nest_96_wellplate_100ul_pcr_full_skirt.y":85.48,"lw.nest_96_wellplate_100ul_pcr_full_skirt.z":15.7,"lw.nest_96_wellplate_100ul_pcr_full_skirt.corner_x":0,"lw.nest_96_wellplate_100ul_pcr_full_skirt.corner_y":0,"lw.nest_96_wellplate_100ul_pcr_full_skirt.corner_z":0,"lw.nest_96_wellplate_100ul_pcr_full_skirt.a1_x":14.38,"lw.nest_96_wellplate_100ul_pcr_full_skirt.a1_y":74.24,"lw.nest_96_wellplate_100ul_pcr_full_skirt.bottom":0.92,"lw.nest_96_wellplate_100ul_pcr_full_skirt.depth":14.78,"lw.nest_96_wellplate_100ul_pcr_full_skirt.diameter":5.34,"lw.nest_96_wellplate_100ul_pcr_full_skirt.pitch_x":9,"lw.nest_96_wellplate_100ul_pcr_full_skirt.pitch_y":9,"lw.nest_96_wellplate_100ul_pcr_full_skirt.rows":"8 x 12","lw.nest_12_reservoir_15ml.x":127.76,"lw.nest_12_reservoir_15ml.y":85.48,"lw.nest_12_reservoir_15ml.z":31.4,"lw.nest_12_reservoir_15ml.corner_x":0,"lw.nest_12_reservoir_15ml.corner_y":0,"lw.nest_12_reservoir_15ml.corner_z":0,"lw.nest_12_reservoir_15ml.a1_x":14.38,"lw.nest_12_reservoir_15ml.a1_y":42.78,"lw.nest_12_reservoir_15ml.bottom":4.55,"lw.nest_12_reservoir_15ml.depth":26.85,"lw.nest_12_reservoir_15ml.well_x":8.2,"lw.nest_12_reservoir_15ml.well_y":71.2,"lw.nest_12_reservoir_15ml.pitch_x":9,"lw.nest_12_reservoir_15ml.rows":"1 x 12","lw.nest_12_reservoir_15ml.center_multi":"centerMultichannelOnWells","lw.opentrons_flex_96_filtertiprack_50ul.x":127.75,"lw.opentrons_flex_96_filtertiprack_50ul.y":85.75,"lw.opentrons_flex_96_filtertiprack_50ul.z":99,"lw.opentrons_flex_96_filtertiprack_50ul.corner_x":0,"lw.opentrons_flex_96_filtertiprack_50ul.corner_y":0,"lw.opentrons_flex_96_filtertiprack_50ul.corner_z":0,"lw.opentrons_flex_96_filtertiprack_50ul.a1_x":14.38,"lw.opentrons_flex_96_filtertiprack_50ul.a1_y":74.38,"lw.opentrons_flex_96_filtertiprack_50ul.bottom":1.5,"lw.opentrons_flex_96_filtertiprack_50ul.depth":97.5,"lw.opentrons_flex_96_filtertiprack_50ul.diameter":5.58,"lw.opentrons_flex_96_filtertiprack_50ul.pitch_x":9,"lw.opentrons_flex_96_filtertiprack_50ul.pitch_y":9,"lw.opentrons_flex_96_filtertiprack_50ul.rows":"8 x 12","lw.opentrons_flex_96_filtertiprack_50ul.tip_length":57.9,"lw.opentrons_flex_96_filtertiprack_50ul.effective.p1000":48.62,"lw.opentrons_flex_96_filtertiprack_50ul.effective.p50":48.62,"lw.opentrons_flex_96_filtertiprack_50ul.overlap.p1000":9.28,"lw.opentrons_flex_96_filtertiprack_50ul.overlap.p50":9.28,"lw.opentrons_flex_96_filtertiprack_200ul.x":127.75,"lw.opentrons_flex_96_filtertiprack_200ul.y":85.75,"lw.opentrons_flex_96_filtertiprack_200ul.z":99,"lw.opentrons_flex_96_filtertiprack_200ul.corner_x":0,"lw.opentrons_flex_96_filtertiprack_200ul.corner_y":0,"lw.opentrons_flex_96_filtertiprack_200ul.corner_z":0,"lw.opentrons_flex_96_filtertiprack_200ul.a1_x":14.38,"lw.opentrons_flex_96_filtertiprack_200ul.a1_y":74.38,"lw.opentrons_flex_96_filtertiprack_200ul.bottom":1.5,"lw.opentrons_flex_96_filtertiprack_200ul.depth":97.5,"lw.opentrons_flex_96_filtertiprack_200ul.diameter":5.59,"lw.opentrons_flex_96_filtertiprack_200ul.pitch_x":9,"lw.opentrons_flex_96_filtertiprack_200ul.pitch_y":9,"lw.opentrons_flex_96_filtertiprack_200ul.rows":"8 x 12","lw.opentrons_flex_96_filtertiprack_200ul.tip_length":58.35,"lw.opentrons_flex_96_filtertiprack_200ul.effective.p1000":48.98,"lw.opentrons_flex_96_filtertiprack_200ul.overlap.p1000":9.37,"lw.opentrons_flex_96_filtertiprack_1000ul.x":127.75,"lw.opentrons_flex_96_filtertiprack_1000ul.y":85.75,"lw.opentrons_flex_96_filtertiprack_1000ul.z":99,"lw.opentrons_flex_96_filtertiprack_1000ul.corner_x":0,"lw.opentrons_flex_96_filtertiprack_1000ul.corner_y":0,"lw.opentrons_flex_96_filtertiprack_1000ul.corner_z":0,"lw.opentrons_flex_96_filtertiprack_1000ul.a1_x":14.38,"lw.opentrons_flex_96_filtertiprack_1000ul.a1_y":74.38,"lw.opentrons_flex_96_filtertiprack_1000ul.bottom":1.5,"lw.opentrons_flex_96_filtertiprack_1000ul.depth":97.5,"lw.opentrons_flex_96_filtertiprack_1000ul.diameter":5.47,"lw.opentrons_flex_96_filtertiprack_1000ul.pitch_x":9,"lw.opentrons_flex_96_filtertiprack_1000ul.pitch_y":9,"lw.opentrons_flex_96_filtertiprack_1000ul.rows":"8 x 12","lw.opentrons_flex_96_filtertiprack_1000ul.tip_length":95.6,"lw.opentrons_flex_96_filtertiprack_1000ul.effective.p1000":85.93,"lw.opentrons_flex_96_filtertiprack_1000ul.overlap.p1000":9.67}</script>
+<script type="application/json" id="ledger-kinds">{"plate96":"corning_96_wellplate_360ul_flat","plate96s":"corning_96_wellplate_360ul_flat","plate384":"corning_384_wellplate_112ul_flat","deep96":"nest_96_wellplate_2ml_deep","pcr96":"nest_96_wellplate_100ul_pcr_full_skirt","res12":"nest_12_reservoir_15ml","t50":"opentrons_flex_96_filtertiprack_50ul","t200":"opentrons_flex_96_filtertiprack_200ul","t1000":"opentrons_flex_96_filtertiprack_1000ul"}</script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
 <script>setTimeout(function () { if (!window.__twin) { var m = document.getElementById('msg'); m.style.display = 'grid'; m.textContent = 'The 3D library did not load (three.js from jsDelivr).'; } }, 15000);</script>
 <script type="module">
@@ -138,29 +174,52 @@ import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {RectAreaLightUniformsLib} from 'three/addons/lights/RectAreaLightUniformsLib.js';
-window.__twin = true;
+window.__twin = {plan: () => PLAN, pose: x => pose(x), events: () => T && T.events, seek: x => { pause(); seek(x); }, view: v => setView(v)};   // hooks for headless checks
 
 const $ = s => document.querySelector(s);
 const units = x => String(x).replace(/(\d) uL\b/g, '$1 \u00b5L');
 const esc = s => units(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const ROWS = 'ABCDEFGHIJKLMNOP';
-const PITCH = {x: 164, z: 107}, FOOT = {w: 127.76, d: 85.48};
-const TIPLEN = {t50: 57.9, t200: 58.35, t1000: 95.6}, TIPCAP = {t50: 50, t200: 200, t1000: 1000};
-const RACK_TOP = 99, TRASH_TOP = 40;
-const safe = len => RACK_TOP + len + 12;   // nozzle height while travelling: tips clear the tallest labware
-// labware from the Opentrons definitions (mm): height, well bottom, first well from the back-left corner, pitch, well size
-const KIND = {
-  plate96:  {h: 14.22, bot: 3.55, rows: 8, cols: 12, x0: 14.38, z0: 11.24, p: 9, round: 3.43, clear: true},
-  plate96s: {h: 14.22, bot: 3.55, rows: 8, cols: 12, x0: 14.38, z0: 11.24, p: 9, round: 3.43, clear: true},
-  plate384: {h: 14.22, bot: 2.9, rows: 16, cols: 24, x0: 12.13, z0: 8.99, p: 4.5, sq: 3.63, clear: true},
-  deep96:   {h: 41.4, bot: 3.4, rows: 8, cols: 12, x0: 14.38, z0: 11.24, p: 9, sq: 8.2},
-  pcr96:    {h: 15.7, bot: 0.9, rows: 8, cols: 12, x0: 14.38, z0: 11.24, p: 9, round: 2.67},
-  res12:    {h: 31.4, bot: 4.55, rows: 1, cols: 12, x0: 14.38, z0: 42.74, p: 9, sqx: 8.35, sqz: 71.25},
-};
-const area = k => k.round ? Math.PI * k.round ** 2 : k.sq ? k.sq * k.sq : k.sqx * k.sqz;
-const slotXZ = s => ({x: (+s[1] - 1) * PITCH.x, z: 'ABCD'.indexOf(s[0]) * PITCH.z});
-const wellLocal = (kind, row, col) => { const k = KIND[kind]; return {x: k.x0 + col * k.p, z: kind === 'res12' ? k.z0 : k.z0 + row * k.p}; };
-const wellPos = (kind, slot, row, col) => { const o = slotXZ(slot), p = wellLocal(kind, row, col); return {x: o.x + p.x, z: o.z + p.z}; };
+// Every dimension comes from the geometry ledger (flexbench/geometry.py, data/geometry.json): the values drawn with are
+// in the ledger-values block above, which geometry.sync_page keeps equal to the ledger and the tests check.
+const LV = JSON.parse(document.getElementById('ledger-values').textContent);
+const LOADS = JSON.parse(document.getElementById('ledger-kinds').textContent);   // twin kind -> the load name the protocols use
+const G = id => { if (!(id in LV)) throw new Error(`not in the ledger block: ${id}`); return LV[id]; };
+// the deck frame (origin at slot D1's front-left, +Y to the back) is drawn with z toward the door: z = ZB - deck Y
+const ZB = G('slot.A1.y') + G('slot.box_y');
+const SLOT = {x: G('slot.box_x'), y: G('slot.box_y')};
+const slotFL = s => ({x: G(`slot.${s}.x`), z: ZB - G(`slot.${s}.y`)});            // a slot's front-left corner
+const slotBL = s => ({x: G(`slot.${s}.x`), z: ZB - G(`slot.${s}.y`) - SLOT.y});   // and its back-left corner
+function lwDims(kind, ln) {   // one labware definition at the version the protocols load
+  const k = `lw.${ln}.`, [rows, cols] = String(G(k + 'rows')).split(' x ').map(Number), dia = LV[k + 'diameter'];
+  return {ln, w: G(k + 'x'), d: G(k + 'y'), h: G(k + 'z'), ox: G(k + 'corner_x'), oy: G(k + 'corner_y'), oz: G(k + 'corner_z'),
+    a1x: G(k + 'a1_x'), a1y: G(k + 'a1_y'), bot: G(k + 'bottom'), depth: G(k + 'depth'), px: G(k + 'pitch_x'), pz: LV[k + 'pitch_y'] || 0,
+    rows, cols, round: dia != null ? dia / 2 : 0, sqx: LV[k + 'well_x'] || 0, sqz: LV[k + 'well_y'] || 0,
+    multi: LV[k + 'center_multi'] === 'centerMultichannelOnWells', clear: /^plate/.test(kind)};
+}
+const KIND = Object.fromEntries(Object.entries(LOADS).map(([kind, ln]) => [kind, lwDims(kind, ln)]));
+const area = k => k.round ? Math.PI * k.round ** 2 : k.sqx * k.sqz;
+// labware sits with its front-left corner on the slot's front-left corner (plus the definition's corner offset)
+const lwBL = (kind, slot) => { const k = KIND[kind], o = slotFL(slot); return {x: o.x + k.ox, z: o.z - k.oy - k.d}; };
+// a well centre in the labware's drawing frame: back-left corner at 0, 0, rows toward the front
+const wellLocal = (kind, row, col) => { const k = KIND[kind]; return {x: k.a1x + col * k.px, z: k.d - k.a1y + row * k.pz}; };
+const wellPos = (kind, slot, row, col) => { const o = lwBL(kind, slot), p = wellLocal(kind, row, col); return {x: o.x + p.x, z: o.z + p.z}; };
+const TIPCAP = {t50: 50, t200: 200, t1000: 1000};   // nominal tip volume, from the family name
+function tipInfo(type, model) {   // raw length, how far the nozzle goes in (overlap), and the length the engine uses (raw minus overlap)
+  const k = `lw.${LOADS[type]}.`, m = (`${k}effective.${model}`) in LV ? model : 'p1000';
+  return {L: G(k + 'tip_length'), ovl: G(`${k}overlap.${m}`), eff: G(`${k}effective.${m}`)};
+}
+function pipDims(model) {   // the 8-channel: nozzles, body box, plunger positions, tip press and eject
+  const k = `pip.${model}.`;
+  return {model, half: G(k + 'span') / 2, pitch: G(k + 'pitch'), top: G(k + 'plunger_top'), bottom: G(k + 'plunger_bottom'),
+    blowout: G(k + 'plunger_blowout'), drop: G(k + 'plunger_drop'), ulmm: G(k + 'ul_per_mm'), press: G(k + 'press_mm'),
+    pressV: G(k + 'press_speed'), ejectV: G(k + 'eject_speed'),
+    // the body box is given from the mount point; nozzle A1 sits at nozzle_x, nozzle_y from it (page z is minus deck Y)
+    bx: (G(k + 'bbox_x0') + G(k + 'bbox_x1')) / 2 - G(k + 'nozzle_x'), bw: G(k + 'bbox_x1') - G(k + 'bbox_x0'),
+    bz: G(k + 'nozzle_y') - (G(k + 'bbox_y0') + G(k + 'bbox_y1')) / 2, bd: G(k + 'bbox_y0') - G(k + 'bbox_y1'),
+    push: fam => LV[`${k}push_default.${fam}`] || 0};
+}
+let PIP = pipDims('p1000');
 const arrow = s => String(s).replace(/->/g, '\u2192');
 const fmtT = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const uL = v => `${(+v).toLocaleString('en-US', {maximumFractionDigits: 1})} \u00b5L`;
@@ -172,15 +231,27 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const LOW = matchMedia('(max-width: 600px)').matches || (navigator.hardwareConcurrency || 8) <= 4;
 
 // the robot, in the deck's frame (mm; x to the right, y up, z toward the front door, slot A1's back-left corner at 0,0).
-// Deck plate from Opentrons' deck file (corner -204.31, -76.59; 855 x 582 mm). Outside size 87 x 69 x 84 cm from the spec page.
-// The rest is read off Opentrons' product photos: a black body with brushed aluminium side frames, a glass door and side
-// windows, a silver X beam at mid height on silver Y axes, a light machined deck. Heights are estimates.
-const DECK = {x0: -204.31, x1: 650.69, z0: 407 - 505.15, z1: 407 + 76.59};
+// Verified rows: the deck plate (deck file), the outside size (spec page), the 7-inch screen, mounts, carriage and home.
+// Estimated rows: the deck height in the body, the top band, posts, gantry height, door hinge and casings, read off
+// product photos: a black body with brushed aluminium side frames, a glass door and side windows, a silver X beam on
+// silver Y axes, a light machined deck.
+const DECK = {x0: G('deck.corner_x'), x1: G('deck.corner_x') + G('deck.extent_x'),
+  z0: ZB - G('deck.corner_y') - G('deck.extent_y'), z1: ZB - G('deck.corner_y')};
 const CX = (DECK.x0 + DECK.x1) / 2, CZ = (DECK.z0 + DECK.z1) / 2;
-const BOT = {W: 870, D: 690, H: 840, base: 165, roof: 78};
+const BOT = {W: G('robot.width'), D: G('robot.depth'), H: G('robot.height'), base: G('body.deck_height'), roof: G('body.roof')};
 const RX0 = CX - BOT.W / 2, RX1 = CX + BOT.W / 2, RZ0 = CZ - BOT.D / 2, RZ1 = CZ + BOT.D / 2;
 const YB = -BOT.base, YT = BOT.H - BOT.base, YH = YT - BOT.roof, YW0 = -12;   // bottom, top, under the top band, window sill
-const FB = 44, PD = 36, GY = 350;   // corner posts (wide, deep); the gantry's height above the deck
+const FB = G('body.post'), PD = 36, GY = G('gantry.beam_z');   // corner posts (wide, deep); the gantry's height above the deck
+// the carriage from the left nozzle A1; the mounts and the gripper from the carriage; the gripper's jaw centre at home
+const CAR = {x: G('carriage.to_nozzle_x'), z: G('carriage.to_nozzle_y')};   // page: carriage at nozzle x + CAR.x, z - CAR.z
+const MOUNT = {l: G('mount.left.x'), r: G('mount.right.x'), z: -G('mount.left.y')};
+const JAW = {x: G('home.jaw.x') - G('home.left.x') - CAR.x, z: G('home.left.y') - G('home.jaw.y') + CAR.z, y: G('home.jaw.z')};
+const HOME = {x: G('home.left.x'), z: ZB - G('home.left.y'), y: G('home.left.z')};   // left nozzle A1, no tip
+const SCR = (() => { const d = G('screen.diagonal'), a = G('screen.aspect'), h = d / Math.hypot(a, 1); return {w: h * a, h}; })();
+const MOT = {speed: G('motion.speed'), vmax: ['x', 'y', 'z'].map(a => G('motion.vmax.' + a)), acc: ['x', 'y', 'z'].map(a => G('motion.acc.' + a)),
+  disc: ['x', 'y', 'z'].map(a => G('motion.disc.' + a)), p: {v: G('motion.vmax.p'), a: G('motion.acc.p'), v0: G('motion.disc.p')}};
+const ARC = {gen: G('motion.arc_general'), lw: G('motion.arc_in_labware')};
+const GAP = {x: (G('slot.pitch_x') - SLOT.x) / 2, z: (G('slot.pitch_y') - SLOT.y) / 2};
 const VIEWS = {
   robot: {az: -0.6, el: 0.17, r: 2500, tx: CX, ty: 250, tz: CZ},
   deck: {az: -0.3, el: 0.7, r: 1380, tx: CX + 10, ty: 20, tz: CZ + 10},
@@ -191,6 +262,7 @@ const LABELLED = {robot: false, deck: true, top: true, front: false};
 
 let idx = [], T = null, V = null, three = null, playing = false, speed = 30, t = 0, last = 0, reveal = false;
 let state = new Map(), applied = -1, tipsNow = null, dirty = true, pulseAt = 0, onScreen = true;
+let GEOM = null, FLOW = null, LAYOUT = null, PLAN = null;   // data/geometry.json, flow.json, layout.json; the motion plan
 const M4 = new THREE.Matrix4(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0), COL = new THREE.Color();
 const P3 = new THREE.Vector3(), S3 = new THREE.Vector3(), Q0 = new THREE.Quaternion();
 
@@ -200,6 +272,7 @@ async function getJSON(u) {
   if (!r.ok) throw new Error(`${u}: ${r.status}`);
   return r.json();
 }
+const getOpt = u => getJSON(u).catch(() => null);
 async function boot() {
   try {
     idx = await getJSON('data/index.json');
@@ -207,6 +280,8 @@ async function boot() {
     $('#msg').textContent = 'Could not load the twin data (data/index.json). Open this page from its folder through a web server.';
     return;
   }
+  [GEOM, FLOW, LAYOUT] = await Promise.all(['data/geometry.json', 'data/flow.json', 'data/layout.json'].map(getOpt));
+  ledgerPanel();
   $('#proto').innerHTML = idx.map(d => `<option value="${esc(d.id)}">${esc(d.title)}${d.id === 'dye_deepwell' ? ' (deep-well)' : d.id.endsWith('384') ? ' (384)' : ''}</option>`).join('');
   const want = location.hash.slice(1);
   if (idx.some(d => d.id === want)) $('#proto').value = want;
@@ -222,9 +297,11 @@ async function load(id) {
   const vs = Object.entries(T.variants);
   $('#variant').innerHTML = vs.map(([k, v]) => `<option value="${esc(k)}">${esc(v.label)}</option>`).join('');
   V = T.variants.clean;
+  PIP = pipDims(/_50$/.test(T.pipette || '') ? 'p50' : 'p1000');
+  PLAN = buildPlan();
   $('#ticks').innerHTML = T.steps.map(s => `<i style="left:${(100 * s.t0 / T.seconds).toFixed(2)}%"></i>`).join('');
   $('#log').innerHTML = logRows();
-  footer();
+  footer(); flowPanel(); layoutPanel();
   if (!three) { try { three = makeThree(); } catch (e) { $('#msg').textContent = 'This browser could not start the 3D view (WebGL).'; return; } }
   buildScene();
   $('#msg').style.display = 'none';
@@ -242,7 +319,80 @@ function footer() {
   const loads = T.liquids.map(l => `${esc(l.where)}: ${esc(l.what)}${l.uL ? ', ' + uL(l.uL) : ''}`).join('; ');
   $('#foot').innerHTML = `<p>Same steps as <code>${esc(T.protocol_file)}</code> (${esc(T.pipette)}, Opentrons Flex). Load: ${loads}.</p>` +
     `<p>${esc(T.status)} Faults change only what lands in the wells: the robot moves the same way, as a real missed transfer would look in its log.</p>` +
-    `<p>The robot is drawn to the Flex's published size (87 x 69 x 84 cm) and Opentrons' deck file, the labware to its Opentrons definitions. Shapes, colours and finishes are matched by eye to Opentrons' product photos, not measured.</p>`;
+    `<p>Moves follow the maker's engine: its stops (nozzle A1 on plates and tip racks, the 8-nozzle centre on the reservoir and over the trash, drops alternating right and left), its arcs (5 mm over the labware between its wells, 10 mm over the tallest labware between labware), the tip press and the eject from the pipette definition, and the maker's default speeds and accelerations. The clock is still the simulator's timing model; each move keeps its own speed profile inside it.</p>` +
+    `<p>Every dimension comes from the geometry ledger below${GEOM ? ` (${GEOM.counts.verified} rows verified from the maker's files and pages, ${GEOM.counts.estimated} estimated)` : ''}. Shapes, colours and finishes are matched by eye to product photos, not measured.</p>`;
+}
+
+// ------------------------------------------------------------------ panels: deck layout, material flow, geometry ledger
+const num = (x, d = 1) => (+x).toLocaleString('en-US', {maximumFractionDigits: d});
+const sec = x => `${num(x)} s`;
+const SHORT = {pcr96: 'Stocks', deep96: 'Dilution', res12: 'Reservoir', plate96: 'Assay plate', plate96s: 'Standards', plate384: 'Assay plate'};
+const roleName = r => SHORT[r] || String(r).replace(/^t(\d+)#(\d+)$/, 'Tips $1 ($2)');
+function deckSVG(lay, moved, trash, title) {   // the 12 slots seen from above, back row on top
+  const cw = 96, ch = 62, gx = 10, gy = 9, W = 3 * cw + 2 * gx + 4, H = 4 * ch + 3 * gy + 4, inv = {};
+  for (const [r, s] of Object.entries(lay)) inv[s] = r;
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">`;
+  [...'ABCD'].forEach((row, j) => [1, 2, 3].forEach(n => {
+    const slot = row + n, x = 2 + (n - 1) * (cw + gx), y = 2 + j * (ch + gy), role = inv[slot], mv = role && moved.has(role);
+    const name = slot === trash ? 'Trash' : role ? roleName(role) : '';
+    s += `<rect x="${x}" y="${y}" width="${cw}" height="${ch}" rx="3" fill="${slot === trash ? 'var(--panel)' : 'none'}" stroke="currentColor" stroke-opacity="${mv ? 0.95 : 0.22}" stroke-width="${mv ? 1.8 : 1}"/>`;
+    s += `<text x="${x + 6}" y="${y + 14}" font-size="11" fill="currentColor" opacity=".5">${slot}</text>`;
+    if (name) s += `<text x="${x + cw / 2}" y="${y + ch / 2 + 9}" font-size="14" text-anchor="middle" fill="currentColor" font-weight="${mv ? 500 : 300}">${esc(name)}</text>`;
+  }));
+  return s + '</svg>';
+}
+function layoutPanel() {
+  const el = $('#layout');
+  if (!LAYOUT) { el.innerHTML = '<p class="note">No layout search exported yet (data/layout.json).</p>'; return; }
+  const name = String(T.protocol_file).split('/').pop().replace(/\.py$/, ''), P = LAYOUT.per_protocol[name], S = LAYOUT.shared;
+  const pair = (a, b, moved, capA, capB) => `<div class="decks"><figure>${deckSVG(a, new Set(), LAYOUT.trash, 'Current layout')}<figcaption>${capA}</figcaption></figure>` +
+    `<figure>${deckSVG(b, new Set(moved), LAYOUT.trash, 'Best layout')}<figcaption>${capB}</figcaption></figure></div>`;
+  const checked = (which, proto) => (LAYOUT.engine_check || []).filter(c => c.which === which && (!proto || c.protocol === proto));
+  let h = `<p class="sim">${esc(LAYOUT.label)}</p>`;
+  if (P) {
+    h += pair(P.current.layout, P.best.layout, P.best.moved, `<b>Now</b> ${sec(P.current.seconds.total)}`,
+      `<b>Best</b> ${sec(P.best.seconds.total)}, ${sec(P.saved_seconds)} less (${num(P.saved_percent)}%)`);
+    const one = (P.few_changes || [])[0];
+    if (one) h += `<p class="note">The best single change gets ${sec(one.saved_seconds)} of it: ${one.moved.map(r => `${esc(roleName(r))} ${P.current.layout[r]} to ${one.layout[r]}`).join(', ')}.</p>`;
+    const ck = checked('best for this protocol', name)[0];
+    if (ck) h += `<p class="note">${ck.ok ? 'The maker\'s engine' : 'Engine check failed: the maker\'s engine'}, ${esc(ck.engine)}, ran the best layout: ${ck.compared} of ${ck.model_stops} pipette stops where the model puts them, largest difference ${num(ck.max_diff_mm, 3)} mm.</p>`;
+    h += `<p class="note">Robot motion only: moves (${sec(P.current.seconds.xy)} across the deck now), Z, plunger and tips. Only the moves across the deck depend on the layout.</p>`;
+  } else h += `<p class="note">This protocol is not in the layout search; its mix is ${LAYOUT.protocols.map(esc).join(', ')}.</p>`;
+  const ok = checked('shared layout for the mix').every(c => c.ok);
+  h += `<h3>A shared deck for the ${LAYOUT.protocols.length} protocols in the mix</h3>`;
+  if (!P) h += pair(S.current.layout, S.best.layout, S.best.moved, `<b>Now</b> ${sec(S.current.seconds.total)}`, `<b>Best</b> ${sec(S.best.seconds.total)}`);
+  h += `<p class="note">Now ${sec(S.current.seconds.total)} for the ${LAYOUT.protocols.length} runs (${esc(S.current.source)}); the best shared deck ${sec(S.best.seconds.total)}, ${sec(S.saved_seconds)} less.${ok ? ' On the best shared deck every protocol ran in the maker\'s engine, its pipette stops where the model puts them.' : ''}</p>`;
+  el.innerHTML = h;
+}
+function flowPanel() {
+  const el = $('#flow'), f = FLOW && FLOW.flows[T.id];
+  if (!f) { el.innerHTML = '<p class="note">No material flow exported for this protocol yet (data/flow.json).</p>'; return; }
+  const li = (a, b) => `<li><span>${a}</span><span>${b}</span></li>`, ul = rows => `<ul class="rows">${rows.join('')}</ul>`;
+  const lab = k => esc((f.in.labware.find(x => x.kind === k) || {}).label || LWNAME[k] || k);
+  let h = `<p class="sim">${esc(FLOW.label)}</p><h3>In</h3>`;
+  h += ul(f.in.reagents.map(r => li(`${esc(r.name)} <span class="p">${lab(r.labware)} ${esc(r.where)}</span>`, uL(r.uL))));
+  h += ul(f.in.tips.map(x => li(`Tips ${x.tips.slice(1)} \u00b5L, ${x.racks} rack${x.racks === 1 ? '' : 's'}`, `${x.count} tips`)));
+  h += ul(f.in.labware.filter(x => !x.filled).map(x => li(`${esc(x.label)}, empty`, x.slot)));
+  h += '<h3>Out</h3>';
+  h += ul(f.out.plates.map(p => li(`${esc(p.label)} <span class="p">${p.wells} wells</span>`, uL(p.uL))));
+  h += ul([li('Tips to the trash', String(f.out.tips_to_trash))].concat(
+    f.out.waste.map(r => li(`Waste <span class="p">${lab(r.labware)} ${esc(r.where)}</span>`, uL(r.uL))),
+    f.out.leftover.map(r => li(`Left over: ${esc(r.name)} <span class="p">${lab(r.labware)} ${esc(r.where)}</span>`, uL(r.uL)))));
+  if (f.operator.length) h += '<h3>By hand</h3>' + ul(f.operator.map(o => li(esc(o.text), o.offdeck_min ? `${o.offdeck_min} min` : '')));
+  h += `<p class="note">Liquid in ${uL(f.balance.in_uL)}, out ${uL(f.balance.out_uL)}.</p>`;
+  el.innerHTML = h;
+}
+function ledgerPanel() {
+  const el = $('#ledger');
+  if (!GEOM) { el.innerHTML = '<p class="note">The ledger file (data/geometry.json) is not exported yet.</p>'; return; }
+  const c = GEOM.counts, est = GEOM.rows.filter(r => r.status === 'estimated'), ver = GEOM.rows.filter(r => r.status === 'verified');
+  const li = (r, why) => `<li><span class="v"><b>${esc(r.part)}</b>, ${esc(r.dimension)}: ${esc(`${r.value}${r.unit ? ' ' + r.unit : ''}`)}</span><span class="s">${why}</span></li>`;
+  el.innerHTML = `<p class="sim">${c.rows} ROWS: ${c.verified} VERIFIED, ${c.estimated} ESTIMATED</p>` +
+    `<p class="note">${esc(GEOM.label)} Maker files: opentrons_shared_data ${esc(GEOM.versions.opentrons_shared_data)}, opentrons ${esc(GEOM.versions.opentrons)}, labware at the versions apiLevel ${esc(GEOM.api_levels.join(', '))} loads.</p>` +
+    `<details open><summary>Estimated (${est.length})</summary><ul class="led">${est.map(r => li(r, esc(r.why))).join('')}</ul></details>` +
+    `<details><summary>Verified (${ver.length})</summary><ul class="led long">${ver.map(r => li(r, `${esc(r.source)}; ${esc(r.version)}`)).join('')}</ul></details>` +
+    `<details><summary>Not published (${GEOM.unknown.length})</summary><ul class="led">${GEOM.unknown.map(u => `<li>${esc(u)}</li>`).join('')}</ul></details>` +
+    `<p class="note">${esc(GEOM.frames)}</p>`;
 }
 
 // ------------------------------------------------------------------ 3D: helpers, materials, textures
@@ -372,9 +522,10 @@ function rrect2d(g, x, y, w, h, r) {
   g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r);
   g.closePath();
 }
-// the deck as Opentrons' photos show it: twelve light machined slot plates on a dark frame, a locating square in each slot,
+// the deck as Opentrons' photos show it: 12 light machined slot plates on a dark frame, a locating square in each slot,
 // two screws per plate, the A1 expansion slot cover, row letters on the left and column numbers along the front
-const PLX = [-101, 146, 310, 557], PLZ = [-10.5, 96.5, 203.5, 310.5, 417.5];
+const PLX = [-101, slotBL('A2').x - GAP.x, slotBL('A3').x - GAP.x, 557];   // plate edges halfway between slots; the outer two drawn by eye
+const PLZ = ['A1', 'B1', 'C1', 'D1'].map(s => slotBL(s).z - GAP.z).concat(slotFL('D1').z + GAP.z);
 function deckTexture(trash) {
   const S = LOW ? 1.6 : 2.4, W = Math.round((DECK.x1 - DECK.x0) * S), H = Math.round((DECK.z1 - DECK.z0) * S);
   const c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -396,16 +547,16 @@ function deckTexture(trash) {
     for (const x of [x0 + 6 * S, x0 + w - 6 * S]) { g.beginPath(); g.arc(x, Z((PLZ[j] + PLZ[j + 1]) / 2), 2.2 * S, 0, Math.PI * 2); g.fill(); }
   }
   for (const r of 'ABCD') for (const n of [1, 2, 3]) {
-    const s = r + n, o = slotXZ(s), cx = X(o.x + FOOT.w / 2), cz = Z(o.z + FOOT.d / 2);
+    const s = r + n, o = slotBL(s), cx = X(o.x + SLOT.x / 2), cz = Z(o.z + SLOT.y / 2), q = G('deck.cal_square') / 2;
     if (trash.has(s)) continue;
     g.fillStyle = '#c8c4be'; rrect2d(g, cx - 20 * S, cz - 20 * S, 40 * S, 40 * S, 3 * S); g.fill();
-    g.fillStyle = '#a9abae'; rrect2d(g, cx - 9.5 * S, cz - 9.5 * S, 19 * S, 19 * S, 2 * S); g.fill();
+    g.fillStyle = '#a9abae'; rrect2d(g, cx - q * S, cz - q * S, 2 * q * S, 2 * q * S, 2 * S); g.fill();   // the calibration square at the slot centre
     g.strokeStyle = 'rgba(96,92,86,.5)'; g.lineWidth = 0.6 * S; g.stroke();
     g.fillStyle = '#8c8984'; for (const dz of [-14.5, 14.5]) { g.beginPath(); g.arc(cx, cz + dz * S, 1.2 * S, 0, Math.PI * 2); g.fill(); }
   }
   g.fillStyle = 'rgba(226,229,233,.82)'; g.font = `400 ${Math.round(11 * S)}px ${F}`;
-  [...'ABCD'].forEach((r, j) => g.fillText(r, X(-118), Z(43 + 107 * j)));
-  [1, 2, 3].forEach((n, i) => g.fillText(String(n), X(64 + 164 * i), Z(434)));
+  [...'ABCD'].forEach(r => g.fillText(r, X(-118), Z(slotBL(r + '1').z + SLOT.y / 2)));
+  [1, 2, 3].forEach(n => g.fillText(String(n), X(slotBL('A' + n).x + SLOT.x / 2), Z(slotFL('D' + n).z + 27)));
   const tx = new THREE.CanvasTexture(c);
   tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = three.aniso;
   return tx;
@@ -426,7 +577,7 @@ function pipLabel(pipette) {   // the small dark label low on the pipette's fron
 const GEO = {}, TIPG = {};
 function lwGeo(kind) {
   if (GEO[kind]) return GEO[kind];
-  const k = KIND[kind], W = FOOT.w, D = FOOT.d, cx = W / 2, cz = D / 2, pad = k.round ? 0.3 : 0.2, out = {};
+  const k = KIND[kind], W = k.w, D = k.d, cx = W / 2, cz = D / 2, pad = k.round ? 0.3 : 0.2, out = {};
   const skirt = rr(new THREE.Shape(), W, D, 2.6, cx, cz);
   skirt.holes.push(rr(new THREE.Path(), W - 2.4, D - 2.4, 1.6, cx, cz));
   out.skirt = slab(skirt, k.h - 1.4, 0, 4);
@@ -434,7 +585,7 @@ function lwGeo(kind) {
   for (let r = 0; r < k.rows; r++) for (let c = 0; c < k.cols; c++) {
     const p = wellLocal(kind, r, c), h = new THREE.Path();
     if (k.round) h.absarc(p.x, -p.z, k.round + pad, 0, Math.PI * 2, true);
-    else { const sx = (k.sq || k.sqx) + pad, sz = (k.sq || k.sqz) + pad; rr(h, sx, sz, Math.min(sx, sz) * 0.12, p.x, p.z); }
+    else { const sx = k.sqx + pad, sz = k.sqz + pad; rr(h, sx, sz, Math.min(sx, sz) * 0.12, p.x, p.z); }
     top.holes.push(h);
   }
   out.top = slab(top, 1.4, k.h - 1.4, 5);
@@ -442,33 +593,35 @@ function lwGeo(kind) {
   if (k.round) out.wall = new THREE.CylinderGeometry(k.round + pad, k.round + pad * 0.6, depth, 18, 1, true);
   else {
     out.wall = new THREE.CylinderGeometry(Math.SQRT1_2, Math.SQRT1_2, 1, 4, 1, true);
-    out.wall.rotateY(Math.PI / 4); out.wall.scale((k.sq || k.sqx) + pad, depth, (k.sq || k.sqz) + pad);
+    out.wall.rotateY(Math.PI / 4); out.wall.scale(k.sqx + pad, depth, k.sqz + pad);
   }
   out.wall.translate(0, k.bot + depth / 2, 0);
   out.floor = new THREE.BoxGeometry(W - 2.6, 1, D - 2.6); out.floor.translate(cx, Math.max(0.5, k.bot - 0.5), cz);
-  out.liquid = k.round ? new THREE.CylinderGeometry(k.round * 0.98, k.round * 0.98, 1, 20) : new THREE.BoxGeometry((k.sq || k.sqx) * 0.97, 1, (k.sq || k.sqz) * 0.985);
+  out.liquid = k.round ? new THREE.CylinderGeometry(k.round * 0.98, k.round * 0.98, 1, 20) : new THREE.BoxGeometry(k.sqx * 0.97, 1, k.sqz * 0.985);
   out.liquid.translate(0, 0.5, 0);
   return GEO[kind] = out;
 }
-function rackGeo() {
-  if (GEO.rack) return GEO.rack;
-  const W = 127.75, D = 85.75, cx = FOOT.w / 2, cz = FOOT.d / 2;
+function rackGeo(type) {   // a tip rack from its own definition: footprint, height and hole layout
+  const key = 'rack:' + type;
+  if (GEO[key]) return GEO[key];
+  const k = KIND[type], W = k.w, D = k.d, cx = W / 2, cz = D / 2;
   const wall = rr(new THREE.Shape(), W, D, 3, cx, cz);
   wall.holes.push(rr(new THREE.Path(), W - 3, D - 3, 2, cx, cz));
   const top = rr(new THREE.Shape(), W - 3, D - 3, 2, cx, cz);
-  for (let r = 0; r < 8; r++) for (let c = 0; c < 12; c++) { const p = wellLocal('plate96', r, c), h = new THREE.Path(); h.absarc(p.x, -p.z, 3.75, 0, Math.PI * 2, true); top.holes.push(h); }
-  return GEO.rack = {wall: slab(wall, RACK_TOP - 2.2, 0, 4), top: slab(top, 2.2, RACK_TOP - 2.2, 5)};
+  for (let r = 0; r < k.rows; r++) for (let c = 0; c < k.cols; c++) { const p = wellLocal(type, r, c), h = new THREE.Path(); h.absarc(p.x, -p.z, 3.75, 0, Math.PI * 2, true); top.holes.push(h); }
+  return GEO[key] = {wall: slab(wall, k.h - 2.2, 0, 4), top: slab(top, 2.2, k.h - 2.2, 5)};
 }
-function trashGeo() {   // the trash bin labware: 246.5 x 91.5 mm outside, its 225 x 78 mm opening on the deck file's movable trash area, 40 mm tall
+function trashGeo() {   // the bin round the deck file's movable trash area (its opening); the outer body is estimated
   if (GEO.trash) return GEO.trash;
-  const s = rr(new THREE.Shape(), 246.5, 91.5, 10, 112.5, 39);
-  s.holes.push(rr(new THREE.Path(), 225, 78, 6, 112.5, 39));
-  return GEO.trash = slab(s, TRASH_TOP, 0, 6);
+  const ax = G('trash.area_x'), ay = G('trash.area_y');
+  const s = rr(new THREE.Shape(), G('trashbin.outer_x'), G('trashbin.outer_y'), 10, ax / 2, ay / 2);
+  s.holes.push(rr(new THREE.Path(), ax, ay, 6, ax / 2, ay / 2));
+  return GEO.trash = slab(s, G('trash.area_z'), 0, 6);
 }
 // a Flex filter tip hanging from its collar (y = 0) to its end (y = -L); the filter plug; the liquid cone from the end up
 function tipGeo(type) {
   if (TIPG[type]) return TIPG[type];
-  const L = TIPLEN[type] || 58.35, big = type === 't1000', R = big ? 3.95 : 3.55, mid = big ? 2.55 : 2.05;
+  const L = G(`lw.${LOADS[type]}.tip_length`), big = type === 't1000', R = big ? 3.95 : 3.55, mid = big ? 2.55 : 2.05;
   const prof = [[0.36, -L], [0.55, -L + 0.8], [1.05, -0.8 * L], [mid, -0.4 * L], [R - 0.5, -14], [R - 0.25, -12], [R - 0.2, -2.2], [R + 0.4, -1.6], [R + 0.4, 0], [R - 0.55, 0]];
   const tip = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 18);
   const fil = new THREE.CylinderGeometry(R - 0.75, R - 0.95, big ? 9 : 7, 16); fil.translate(0, big ? -19 : -17, 0);
@@ -544,7 +697,10 @@ function buildRobot(M) {
   deck.rotation.x = -Math.PI / 2;
   g.add(deck, mesh(new THREE.BoxGeometry(DECK.x1 - DECK.x0, 11.8, DECK.z1 - DECK.z0), M.deckSide, CX, -6.05, CZ, false, true));
   // the front: glass door with its hinges, the handle recess under it, the status light on the top band
-  pane(g, M, BOT.W - 2 * FB, YH - YB - FB, CX, (YH + YB + FB) / 2, RZ1 - 6, 0);   // the door: from the top band down to 44 mm above the bottom
+  const door = new THREE.Group(), dh = G('door.pane_h');   // the door hangs from its top edge (hinge line and angle estimated)
+  pane(door, M, G('door.pane_w'), dh, 0, -dh / 2, 0, 0);
+  door.position.set(CX, YH, RZ1 - 6);
+  g.add(door);
   for (const [x, y] of [[RX0 + 82, YH + 2], [RX1 - 80, YH + 2], [RX0 + 84, 392], [RX1 - 263, 392]]) g.add(mesh(rbox(43, 37, 7, 2.5, 2), M.black, x, y, RZ1 + 2, false, false), mesh(new THREE.CylinderGeometry(4.5, 4.5, 24, 12).rotateZ(Math.PI / 2), M.black, x, y, RZ1 + 6, false, false));
   g.add(mesh(rbox(450, 44, 4, 3, 2), M.recess, CX, -75, RZ1 - 23.5, false, false), mesh(new THREE.BoxGeometry(446, 1.4, 1.6), M.alu, CX, -53.6, RZ1 - 21.4, false, false));   // the handle, behind the door glass
   roof.add(mesh(rbox(450, 9, 4, 2.5, 3), M.led, CX, YT - 52, RZ1 + 1, false, false), mesh(new THREE.PlaneGeometry(490, 30), M.glow, CX, YT - 52, RZ1 + 0.4, false, false));
@@ -555,23 +711,24 @@ function buildRobot(M) {
     roof.add(st);
   }
   g.add(roof);
-  pane(g, M, BOT.D - 129, YH - YB - 116, RX0 + 3, (YB + 116 + YH) / 2, CZ + 5.5, Math.PI / 2);
-  pane(g, M, BOT.D - 129, YH - YB - 116, RX1 - 3, (YB + 116 + YH) / 2, CZ + 5.5, -Math.PI / 2);
+  pane(g, M, G('side.window_w'), G('side.window_h'), RX0 + 3, YH - G('side.window_h') / 2, CZ + 5.5, Math.PI / 2);
+  pane(g, M, G('side.window_w'), G('side.window_h'), RX1 - 3, YH - G('side.window_h') / 2, CZ + 5.5, -Math.PI / 2);
   // gantry: silver Y axes along both sides at mid height; the silver X beam and the black head follow the pipette
   for (const s of [-1, 1]) g.add(mesh(rbox(36, 118, BOT.D - 2 * PD, 7, 3), M.gantry, s < 0 ? RX0 + 24 : RX1 - 24, GY, CZ));
   const beam = new THREE.Group();
   beam.add(mesh(rbox(BOT.W - 84, 120, 46, 15, 4), M.gantry, CX, GY, 0));
   for (const s of [-1, 1]) beam.add(mesh(rbox(58, 92, 70, 7), M.gantry, s < 0 ? RX0 + 52 : RX1 - 52, GY, 13));   // the Y carriages: aluminium, 70 deep so row A keeps them clear of the back posts
-  const head = new THREE.Group();
-  head.add(mesh(rbox(112, 390, 104, 9), M.gantry, 0, 345, 0));   // the carriage behind the pipette is aluminium, white from above
-  head.add(mesh(new THREE.BoxGeometry(46, 360, 3), M.rail, -35, 330, 53.5), mesh(new THREE.BoxGeometry(46, 360, 3), M.rail, 25, 330, 53.5));   // left and right mounts
+  const head = new THREE.Group(), grip = buildGripper(M);   // head origin: the carriage reference, at deck level
+  head.add(mesh(rbox(G('carriage.body_w'), G('carriage.body_h'), 104, 9), M.gantry, 0, 150 + G('carriage.body_h') / 2, MOUNT.z - 55));   // the carriage behind the pipettes is aluminium, white from above
+  for (const x of [MOUNT.l, MOUNT.r]) head.add(mesh(new THREE.BoxGeometry(46, 360, 3), M.rail, x, 330, MOUNT.z - 1.5));   // left and right mount plates, 54 mm apart
+  head.add(grip.g);
   g.add(beam, head);
   // the 7-inch touchscreen on the front right, in front of the door; the camera in the top right corner
   const scr = new THREE.Group(), sc = document.createElement('canvas');
   sc.width = 640; sc.height = 392;
   const stex = new THREE.CanvasTexture(sc); stex.colorSpace = THREE.SRGBColorSpace; stex.anisotropy = 4;
-  scr.add(mesh(rbox(196, 131, 16, 12), M.black), mesh(rbox(200, 135, 13, 13.5), M.alu, 0, 0, -1.2), mesh(new THREE.PlaneGeometry(158, 97), new THREE.MeshBasicMaterial({map: stex, toneMapped: false}), 0, 0, 8.1, false, false));   // black bezel, thin bright rim, 7-inch display
-  scr.add(mesh(new THREE.PlaneGeometry(190, 125), M.glass, 0, 0, 8.3, false, false), mesh(rbox(44, 70, 22, 5), M.black, 72, 0, -16));
+  scr.add(mesh(rbox(SCR.w + 38, SCR.h + 34, 16, 12), M.black), mesh(rbox(SCR.w + 42, SCR.h + 38, 13, 13.5), M.alu, 0, 0, -1.2), mesh(new THREE.PlaneGeometry(SCR.w, SCR.h), new THREE.MeshBasicMaterial({map: stex, toneMapped: false}), 0, 0, 8.1, false, false));   // black bezel, thin bright rim, the 7-inch display
+  scr.add(mesh(new THREE.PlaneGeometry(SCR.w + 32, SCR.h + 28), M.glass, 0, 0, 8.3, false, false), mesh(rbox(44, 70, 22, 5), M.black, 72, 0, -16));
   scr.position.set(RX1 - 122, 330, RZ1 + 15); scr.rotation.x = -0.08;
   g.add(scr, mesh(rbox(28, 18, 26, 4), M.black, RX1 - FB - 24, YH - 11, RZ1 - PD - 20, false, false));
   // the bench: a soft contact shadow
@@ -580,25 +737,47 @@ function buildRobot(M) {
   const cs = mesh(new THREE.PlaneGeometry(BOT.W + 80, BOT.D + 80), M.contact, CX, YB - 9.6, CZ, false, false);
   cs.rotation.x = -Math.PI / 2; cs.renderOrder = -2;
   g.add(fs, cs);
-  return {g, roof, beam, head, deck, scr: {ctx: sc.getContext('2d'), tex: stex, key: ''}};
+  return {g, roof, beam, head, deck, door, grip, scr: {ctx: sc.getContext('2d'), tex: stex, key: ''}};
 }
-function buildPipette(M) {   // Flex 8-channel: 95 x 50 mm black body, its label low on the front, ejector above the nozzles
-  const g = new THREE.Group(), nz = new THREE.CylinderGeometry(2.05, 2.05, 22.5, 16);
-  nz.translate(0, 0.75, 0);
-  for (let k = 0; k < 8; k++) g.add(mesh(nz, M.steel, 0, 0, k * 9, true, false));
-  g.add(mesh(rbox(44, 8, 86, 1.6), M.alu, 0, 16, 31.5), mesh(rbox(50, 300, 95, 6), M.black, 0, 174, 31.5));
+// the gripper on the carriage, right of the right mount: body and 2 jaw paddles; Z_G lifts both (jaw centre at y),
+// the jaws open along Y (page z). Mount and jaw positions verified; body and paddle sizes estimated.
+function buildGripper(M) {
+  const g = new THREE.Group(), z = new THREE.Group(), ph = G('grip.paddle_h');
+  z.add(mesh(rbox(G('grip.body_w'), 150, G('grip.body_d'), 6), M.black, JAW.x, ph / 2 + 93, JAW.z));
+  const pad = new THREE.BoxGeometry(22, ph + 30, 5), a = mesh(pad, M.alu, JAW.x, 15, JAW.z), b = mesh(pad, M.alu, JAW.x, 15, JAW.z);
+  z.add(a, b); g.add(z);
+  return {g, z, a, b};
+}
+function setGripper(y, width) {   // jaw centre height and jaw width
+  const R = three.robot.grip;
+  R.z.position.y = y;
+  R.a.position.z = JAW.z - width / 2 - 2.5; R.b.position.z = JAW.z + width / 2 + 2.5;
+}
+function buildPipette(M) {   // the 8-channel: body box from its definition, label low on the front, ejector sleeve above the nozzles
+  const P0 = pipDims('p1000'), h = G('pip.body_height'), r = G('pip.nozzle_r'), g = new THREE.Group(), nz = new THREE.CylinderGeometry(r, r, 22, 16);
+  nz.translate(0, 11, 0);   // a nozzle from its end (the group origin, nozzle A1) up into the sleeve
+  for (let k = 0; k < 8; k++) g.add(mesh(nz, M.steel, 0, 0, k * P0.pitch, true, false));
+  const ej = mesh(rbox(44, 8, 86, 1.6), M.alu, 0, 16, P0.bz), body = new THREE.Group(), fz = P0.bd / 2;
+  body.add(mesh(rbox(P0.bw, h, P0.bd, 6), M.black, 0, 24 + h / 2, 0));
   const label = new THREE.MeshStandardMaterial({roughness: 0.4});
-  g.add(mesh(new THREE.PlaneGeometry(30, 26.4), label, 0, 114, 79.15, false, false));
+  body.add(mesh(new THREE.PlaneGeometry(30, 26.4), label, 0, 114, fz + 0.15, false, false));
   const scw = new THREE.CylinderGeometry(2.4, 2.4, 1.6, 16); scw.rotateX(Math.PI / 2);
-  g.add(mesh(scw, M.steel, 0, 252, 79.4, false, false), mesh(scw, M.steel, 0, 165, 79.4, false, false));
-  const G = tipGeo('t200'), tips = [], fils = [], fills = [];
+  body.add(mesh(scw, M.steel, 0, 252, fz + 0.4, false, false), mesh(scw, M.steel, 0, 165, fz + 0.4, false, false));
+  // the plunger, seen through a slot in the front: its head travels from the top (0) to the eject position, 1 mm per mm
+  const plm = mesh(new THREE.BoxGeometry(6, 2.4, 1.2), M.steel, 17, 296, fz + 0.5, false, false);
+  body.add(mesh(new THREE.PlaneGeometry(8, 100), M.recess, 17, 250, fz + 0.2, false, false), plm);
+  body.position.set(P0.bx, 0, P0.bz);
+  g.add(ej, body);
+  const TG = tipGeo('t200'), tips = [], fils = [], fills = [], fall = new THREE.Group();
   for (let k = 0; k < 8; k++) {
-    const tp = mesh(G.tip, M.tip, 0, 0, k * 9, false, false), fl = mesh(G.fil, M.filter, 0, 0, k * 9, false, false);
-    const lq = mesh(G.lq, new THREE.MeshPhysicalMaterial({color: 0xffffff, roughness: 0.06, clearcoat: 1, transparent: true, depthWrite: false}), 0, 0, k * 9, false, false);
+    const tp = mesh(TG.tip, M.tip, 0, 0, k * P0.pitch, false, false), fl = mesh(TG.fil, M.filter, 0, 0, k * P0.pitch, false, false);
+    const lq = mesh(TG.lq, new THREE.MeshPhysicalMaterial({color: 0xffffff, roughness: 0.06, clearcoat: 1, transparent: true, depthWrite: false}), 0, 0, k * P0.pitch, false, false);
     tp.visible = fl.visible = lq.visible = false;
     tips.push(tp); fils.push(fl); fills.push(lq); g.add(tp, fl, lq);
+    fall.add(mesh(TG.tip, M.tip, 0, 0, k * P0.pitch, false, false), mesh(TG.fil, M.filter, 0, 0, k * P0.pitch, false, false));
   }
-  return {g, label, tips, fils, fills, len: 0, cap: 200, type: 't200'};
+  fall.visible = false;
+  return {g, body, ej, plm, label, tips, fils, fills, fall, on: false, type: 't200'};
 }
 function makeThree() {
   const canvas = $('#c');
@@ -630,7 +809,7 @@ function makeThree() {
   for (const s of [-1, 1]) { const l = new THREE.RectAreaLight(0xfffaf2, 5, 24, BOT.D - 2 * PD - 40); l.position.set(s < 0 ? RX0 + FB + 14 : RX1 - FB - 14, YH - 14, CZ); l.rotation.x = -Math.PI / 2; scene.add(l); }
   scene.add(key, key.target, fill, fill.target);
   const M = materials(), robot = buildRobot(M), pip = buildPipette(M);
-  scene.add(robot.g, pip.g);
+  scene.add(robot.g, pip.g, pip.fall);
   return {renderer, scene, camera, M, robot, pip, aniso: renderer.capabilities.getMaxAnisotropy(), orbit: {...VIEWS.robot},
     showLabels: LABELLED.robot, root: null, own: [], meshes: {}, labels: []};
 }
@@ -646,15 +825,17 @@ function buildScene() {
   M.deck.map = tex; M.deck.needsUpdate = true; three.own.push(tex);
   const lab = pipLabel(T.pipette);
   three.pip.label.map = lab; three.pip.label.needsUpdate = true; three.own.push(lab);
+  three.pip.body.position.set(PIP.bx, 0, PIP.bz);
+  setGripper(JAW.y, G('grip.jaw_max'));   // parked at home, jaws open: these protocols never use the gripper
   if (!GEO.clip) {   // a corner clip: 34 mm square, its corner toward the slot's centre cut off
     GEO.clip = slab(new THREE.Shape([[-17, 17], [17, 17], [17, -2], [2, -17], [-17, -17]].map(([u, v]) => new THREE.Vector2(u, v))), 3.2, 0, 1);
-    GEO.shadow = new THREE.PlaneGeometry(FOOT.w * 1.12, FOOT.d * 1.16);
+    GEO.shadow = new THREE.PlaneGeometry(1, 1);   // scaled to each labware's footprint
   }
   const open = [];   // every slot but the trash's gets four corner clips, the back-left one blue
-  for (const r of 'ABCD') for (const n of [1, 2, 3]) if (!trash.has(r + n)) open.push(slotXZ(r + n));
+  for (const r of 'ABCD') for (const n of [1, 2, 3]) if (!trash.has(r + n)) open.push(slotBL(r + n));
   const blue = new THREE.InstancedMesh(GEO.clip, M.clipKey, open.length), white = new THREE.InstancedMesh(GEO.clip, M.clip, open.length * 3);
   const Q = new THREE.Quaternion(), E = new THREE.Euler(), ONE = new THREE.Vector3(1, 1, 1);
-  open.forEach((o, i) => [[10.5, 10.5, 0], [FOOT.w - 10.5, 10.5, -Math.PI / 2], [10.5, FOOT.d - 10.5, Math.PI / 2], [FOOT.w - 10.5, FOOT.d - 10.5, Math.PI]].forEach(([x, z, a], k) => {
+  open.forEach((o, i) => [[10.5, 10.5, 0], [SLOT.x - 10.5, 10.5, -Math.PI / 2], [10.5, SLOT.y - 10.5, Math.PI / 2], [SLOT.x - 10.5, SLOT.y - 10.5, Math.PI]].forEach(([x, z, a], k) => {
     M4.compose(P3.set(o.x + x, 0, o.z + z), Q.setFromEuler(E.set(0, a, 0)), ONE);
     if (k) white.setMatrixAt(i * 3 + k - 1, M4); else blue.setMatrixAt(i, M4);
   }));
@@ -665,51 +846,50 @@ function buildScene() {
   sizeCanvas();
 }
 function addLabware(root, d) {
-  const M = three.M, o = slotXZ(d.slot);
-  let top = 20, lx = o.x + FOOT.w / 2;
-  if (d.kind === 'trash') {
-    const b = new THREE.Group();
-    b.position.set(o.x - 6.25, 0, o.z + 4);
-    GEO.binIn = GEO.binIn || new THREE.BoxGeometry(224, 1, 77);
-    b.add(mesh(trashGeo(), M.bin, 0, 0, 0, true, true), mesh(GEO.binIn, M.binIn, 112.5, 1.2, 39, false, true));
+  const M = three.M;
+  let top, lx, lz;
+  if (d.kind === 'trash') {   // the bin on the deck file's movable trash area: its back-left corner from the cutout
+    const o = slotFL(d.slot), b = new THREE.Group(), ax = G('trash.area_x'), ay = G('trash.area_y');
+    b.position.set(o.x + G('trash.dx'), 0, o.z - G('trash.dy') - ay);
+    GEO.binIn = GEO.binIn || new THREE.BoxGeometry(ax - 1, 1, ay - 1);
+    b.add(mesh(trashGeo(), M.bin, 0, 0, 0, true, true), mesh(GEO.binIn, M.binIn, ax / 2, 1.2, ay / 2, false, true));
     root.add(b);
-    top = TRASH_TOP; lx = o.x - 6.25 + 112.5;
+    top = G('trash.area_z'); lx = b.position.x + ax / 2; lz = b.position.z + 4;
   } else {
-    const g = new THREE.Group();
-    g.position.set(o.x, 0, o.z);
-    const sh = mesh(GEO.shadow, M.shadow, FOOT.w / 2, 0.15, FOOT.d / 2, false, false);
-    sh.rotation.x = -Math.PI / 2; sh.renderOrder = -1;
+    const kind = d.kind === 'tips' ? d.tips : d.kind, k = KIND[kind], o = lwBL(kind, d.slot), g = new THREE.Group();
+    g.position.set(o.x, k.oz, o.z);
+    const sh = mesh(GEO.shadow, M.shadow, k.w / 2, 0.15, k.d / 2, false, false);
+    sh.scale.set(k.w * 1.12, k.d * 1.16, 1); sh.rotation.x = -Math.PI / 2; sh.renderOrder = -1;
     g.add(sh);
     if (d.kind === 'tips') {
-      const R = rackGeo(), tg = tipGeo(TIPLEN[d.tips] ? d.tips : 't200');
-      const m = new THREE.InstancedMesh(tg.tip, M.tip, 96), f = new THREE.InstancedMesh(tg.fil, M.filter, 96);
+      const R = rackGeo(kind), tg = tipGeo(kind), n = k.rows * k.cols;
+      const m = new THREE.InstancedMesh(tg.tip, M.tip, n), f = new THREE.InstancedMesh(tg.fil, M.filter, n);
       m.frustumCulled = f.frustumCulled = false;
       g.add(mesh(R.wall, M.rack, 0, 0, 0, false, true), mesh(R.top, M.rack, 0, 0, 0, false, true), m, f);
-      three.meshes['tips:' + d.slot] = {m, f, kind: 'tips', slot: d.slot};
-      top = RACK_TOP;
+      three.meshes['tips:' + d.slot] = {m, f, kind: 'tips', type: kind, slot: d.slot};
     } else {
-      const k = KIND[d.kind], G = lwGeo(d.kind), mat = k.clear ? M.clear : M.pp, n = k.rows * k.cols;
-      const walls = new THREE.InstancedMesh(G.wall, mat, n);
+      const LG = lwGeo(d.kind), mat = k.clear ? M.clear : M.pp, n = k.rows * k.cols;
+      const walls = new THREE.InstancedMesh(LG.wall, mat, n);
       walls.frustumCulled = false;
       for (let r = 0; r < k.rows; r++) for (let c = 0; c < k.cols; c++) { const p = wellLocal(d.kind, r, c); walls.setMatrixAt(r * k.cols + c, M4.makeTranslation(p.x, 0, p.z)); }
-      const lg = G.liquid.clone(), a = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
+      const lg = LG.liquid.clone(), a = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
       lg.setAttribute('instAlpha', a);
       const m = new THREE.InstancedMesh(lg, M.liquid, n);
       m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       for (let i = 0; i < n; i++) { m.setMatrixAt(i, ZERO); m.setColorAt(i, COL.set(0xffffff)); }
-      g.add(mesh(G.skirt, mat, 0, 0, 0, false, true), mesh(G.top, mat, 0, 0, 0, false, true), mesh(G.floor, mat, 0, 0, 0, false, true), walls, m);
+      g.add(mesh(LG.skirt, mat, 0, 0, 0, false, true), mesh(LG.top, mat, 0, 0, 0, false, true), mesh(LG.floor, mat, 0, 0, 0, false, true), walls, m);
       three.meshes[d.kind] = {m, a, kind: d.kind, slot: d.slot};
       three.own.push(lg);
-      top = k.h;
     }
     root.add(g);
+    top = k.oz + k.h; lx = o.x + k.w / 2; lz = o.z + 4;
   }
-  three.labels.push({x: lx, y: top + 8, z: o.z + 4, text: `<b>${esc(d.slot)}</b> ${esc(units(d.label))}`});
+  three.labels.push({x: lx, y: top + 8, z: lz, text: `<b>${esc(d.slot)}</b> ${esc(units(d.label))}`});
 }
 function setWell(lw, name, vol, color) {
   const h = three.meshes[lw];
   if (!h) return;
-  const k = KIND[lw], row = lw === 'res12' ? 0 : ROWS.indexOf(name[0]), col = +name.slice(1) - 1;
+  const k = KIND[lw], row = k.rows === 1 ? 0 : ROWS.indexOf(name[0]), col = +name.slice(1) - 1;
   const i = row * k.cols + col, p = wellLocal(lw, row, col);
   const height = Math.min(vol / area(k), k.h - k.bot - 0.3);
   if (vol > 0.05) M4.compose(P3.set(p.x, k.bot + 0.04, p.z), Q0, S3.set(1, Math.max(height, 0.15), 1)); else M4.copy(ZERO);
@@ -722,12 +902,12 @@ function setWell(lw, name, vol, color) {
 }
 
 // ------------------------------------------------------------------ timeline state
-function actionTime(e) { return e.t0 + 0.72 * (e.t1 - e.t0); }
 function resetState() {
   state = new Map();
   for (const m of Object.values(three.meshes)) {
-    if (m.kind === 'tips') {
-      for (let r = 0; r < 8; r++) for (let c = 0; c < 12; c++) { const p = wellLocal('plate96', r, c); M4.makeTranslation(p.x, RACK_TOP, p.z); m.m.setMatrixAt(r * 12 + c, M4); m.f.setMatrixAt(r * 12 + c, M4); }
+    if (m.kind === 'tips') {   // full racks: each tip's collar on the rack top
+      const k = KIND[m.type];
+      for (let r = 0; r < k.rows; r++) for (let c = 0; c < k.cols; c++) { const p = wellLocal(m.type, r, c); M4.makeTranslation(p.x, k.bot + k.depth, p.z); m.m.setMatrixAt(r * k.cols + c, M4); m.f.setMatrixAt(r * k.cols + c, M4); }
       m.m.instanceMatrix.needsUpdate = m.f.instanceMatrix.needsUpdate = true;
     } else {
       const n = KIND[m.kind].rows * KIND[m.kind].cols;
@@ -736,18 +916,18 @@ function resetState() {
     }
   }
   for (const [lw, w, vol, col] of T.initial) { state.set(lw + ':' + w, {vol, col}); setWell(lw, w, vol, col); }
-  applied = -1; tipsNow = null; three.pip.len = 0;
+  applied = -1; tipsNow = null; three.pip.on = false;
 }
-// one ordered list of things that change the world: well states, tip loads, tip pickups and drops
+// one ordered list of things that change the world: well states, tip loads, tip pickups and drops, at the plan's times
 function changes() {
   if (V._ch) return V._ch;
-  const ch = [];
-  for (const [i, wells] of V.wells) ch.push({t: actionTime(T.events[i]), wells});
-  for (const [i, tips] of V.tips) ch.push({t: actionTime(T.events[i]) + 1e-3, tips});
+  const ch = [], at = i => PLAN.act[i];
+  for (const [i, wells] of V.wells) ch.push({t: at(i), wells});
+  for (const [i, tips] of V.tips) ch.push({t: at(i) + 1e-3, tips});
   T.events.forEach((e, i) => {
-    if (e.type === 'pick') ch.push({t: actionTime(e), pick: e});
-    if (e.type === 'drop') ch.push({t: actionTime(e), drop: true});
-    if (e.type === 'disp') ch.push({t: actionTime(e) + 2e-3, empty: true});
+    if (e.type === 'pick') ch.push({t: at(i), pick: e});
+    if (e.type === 'drop') ch.push({t: at(i), drop: true});
+    if (e.type === 'disp') ch.push({t: at(i) + 2e-3, empty: true});
   });
   ch.sort((a, b) => a.t - b.t);
   V._ch = ch;
@@ -761,13 +941,12 @@ function applyTo(time) {
     if (c.wells) for (const [lw, w, vol, col] of c.wells) { state.set(lw + ':' + w, {vol, col}); setWell(lw, w, vol, col); }
     if (c.tips) tipsNow = c.tips;
     if (c.empty) tipsNow = tipsNow ? tipsNow.map(() => [0, '']) : null;
-    if (c.pick) {
-      const m = three.meshes['tips:' + c.pick.slot];
-      if (m) { for (let r = 0; r < 8; r++) { m.m.setMatrixAt(r * 12 + c.pick.col - 1, ZERO); m.f.setMatrixAt(r * 12 + c.pick.col - 1, ZERO); } m.m.instanceMatrix.needsUpdate = m.f.instanceMatrix.needsUpdate = true; }
-      const P = three.pip;
-      P.type = TIPLEN[c.pick.tips] ? c.pick.tips : 't200'; P.len = TIPLEN[P.type]; P.cap = TIPCAP[P.type]; tipsNow = null;
+    if (c.pick) {   // the column leaves the rack the moment the nozzles are in by the overlap
+      const m = three.meshes['tips:' + c.pick.slot], k = KIND[c.pick.tips];
+      if (m) { for (let r = 0; r < k.rows; r++) { m.m.setMatrixAt(r * k.cols + c.pick.col - 1, ZERO); m.f.setMatrixAt(r * k.cols + c.pick.col - 1, ZERO); } m.m.instanceMatrix.needsUpdate = m.f.instanceMatrix.needsUpdate = true; }
+      three.pip.type = c.pick.tips; three.pip.on = true; tipsNow = null;
     }
-    if (c.drop) { three.pip.len = 0; tipsNow = null; }
+    if (c.drop) { three.pip.on = false; tipsNow = null; }
   }
 }
 function evAt(time) {
@@ -776,40 +955,140 @@ function evAt(time) {
   while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (E[mid].t0 <= time) lo = mid; else hi = mid - 1; }
   return lo;
 }
-function target(e) {
-  if (e.type === 'pick') { const p = wellPos('plate96', e.slot, 0, e.col - 1); return {x: p.x, z: p.z, y: RACK_TOP + 2}; }
-  if (e.type === 'drop') { const o = slotXZ(e.slot); return {x: o.x + FOOT.w / 2, z: o.z + FOOT.d / 2 - 31.5, y: TRASH_TOP + 20}; }
-  if (!e.lw) return null;
-  const k = KIND[e.lw], p = wellPos(e.lw, e.slot, e.off || 0, e.col - 1);
-  return {x: p.x, z: e.lw === 'res12' ? p.z - 31.5 : p.z, y: k.bot + (e.z != null ? e.z : 1)};
+
+// ------------------------------------------------------------------ motion: the engine's stops and arcs, the maker's speeds
+// Stops are the engine's: nozzle A1 over the well (the 8-nozzle centre on the reservoir and over the trash), the critical
+// point (tip end, or nozzle end with no tip) at the well bottom plus the protocol's height, the nozzles on the tip tops
+// for a pickup, drops alternating right and left in the trash. Moves follow the engine's arc rule: straight within a
+// well; 5 mm over the labware between its wells; 10 mm over the tallest labware between labware and to the trash; never
+// above home. Each straight move has a trapezoid speed profile from the maker's defaults (speed, acceleration, start
+// speed per axis). The clock is the simulator's: moves keep their own time when it fits; the plunger strokes fill the rest.
+function trapezoid(L, v, a, v0) {   // from start speed v0, accelerating at a up to v, ending at v0 again
+  v0 = Math.min(v0, v);
+  let vp = v, ta = (v - v0) / a, da = (v * v - v0 * v0) / (2 * a), tc;
+  if (2 * da > L) { vp = Math.sqrt(v0 * v0 + a * L); ta = (vp - v0) / a; da = L / 2; tc = 0; } else tc = (L - 2 * da) / v;
+  return {L, a, v0, vp, ta, da, tc, T: L > 1e-9 ? 2 * ta + tc : 0};
 }
-function sameSpot(a, b) { return a && b && a.lw && a.lw === b.lw && a.col === b.col && (a.off || 0) === (b.off || 0); }
-function pose(time) {
-  const E = T.events, i = evAt(time), e = E[i];
-  const p = Math.min(1, Math.max(0, (time - e.t0) / Math.max(1e-6, e.t1 - e.t0)));
-  // where the previous event left the pipette
-  const SAFE = safe(three.pip.len);
-  let prev = {x: 236, z: 40, y: SAFE};
-  for (let j = i - 1; j >= 0; j--) { const tg = target(E[j]); if (tg) { prev = sameSpot(E[j], E[j + 1]) ? {...tg} : {x: tg.x, z: tg.z, y: SAFE}; break; } }
-  const tg = target(e);
-  if (!tg) return {...prev, y: prev.y, e};
-  const len = three.pip.len, down = tg.y + (e.type === 'pick' ? 0 : len);
-  const stay = sameSpot(e, E[i + 1]);
-  const here = Math.hypot(prev.x - tg.x, prev.z - tg.z) < 0.01 && prev.y < SAFE;
-  const ease = q => q < 0 ? 0 : q > 1 ? 1 : q * q * (3 - 2 * q);
-  let x = tg.x, z = tg.z, y;
-  if (here) {
-    y = down;
-    if (!stay && p > 0.8) y = down + (SAFE - down) * ease((p - 0.8) / 0.2);
-  } else {
-    const m = ease(p / 0.42);
-    x = prev.x + (tg.x - prev.x) * m; z = prev.z + (tg.z - prev.z) * m;
-    y = p < 0.42 ? SAFE : p < 0.58 ? SAFE + (down - SAFE) * ease((p - 0.42) / 0.16) : down;
-    if (!stay && p > 0.86) y = down + (SAFE - down) * ease((p - 0.86) / 0.14);
-  }
-  if (e.type === 'mix' && p > 0.05 && p < 0.9) y = down + 5 * Math.abs(Math.sin((p - 0.05) / 0.85 * Math.PI * (e.reps || 3)));
-  return {x, z, y, e};
+function trapS(p, tau) {   // distance covered tau seconds into the move
+  if (tau <= 0 || p.T <= 0) return 0;
+  if (tau >= p.T) return p.L;
+  if (tau < p.ta) return p.v0 * tau + p.a * tau * tau / 2;
+  if (tau < p.ta + p.tc) return p.da + p.vp * (tau - p.ta);
+  const td = tau - p.ta - p.tc;
+  return Math.min(p.L, p.da + p.vp * p.tc + p.vp * td - p.a * td * td / 2);
 }
+function moveProfile(dx, dz, dy, speed) {   // X, deck Y (page z) and Z (page y); each axis limits speed, acceleration, start speed
+  const L = Math.hypot(dx, dz, dy);
+  if (L < 1e-9) return trapezoid(0, 1, 1, 0);
+  const u = [Math.abs(dx) / L, Math.abs(dz) / L, Math.abs(dy) / L];
+  let v = speed || MOT.speed, a = Infinity, v0 = Infinity;
+  for (let k = 0; k < 3; k++) if (u[k] > 1e-12) { v = Math.min(v, MOT.vmax[k] / u[k]); a = Math.min(a, MOT.acc[k] / u[k]); v0 = Math.min(v0, MOT.disc[k] / u[k]); }
+  return trapezoid(L, v, a, v0);
+}
+function buildPlan() {
+  const segs = [], act = [], drops = [], stops = [], H = {};
+  for (const d of T.deck) if (d.kind !== 'trash') { const kind = d.kind === 'tips' ? d.tips : d.kind; H[d.kind === 'tips' ? 'tips:' + d.slot : d.kind] = KIND[kind].oz + KIND[kind].h; }
+  const tallest = Math.max(G('trash.adapter_z'), ...Object.values(H));
+  let cur = {x: HOME.x, z: HOME.z, y: HOME.y, pl: PIP.top}, tip = null, loc = null, ready = true, fam = null, nDrop = 0;
+  T.events.forEach((e, i) => {
+    const ph = [], end = () => ph.length ? ph[ph.length - 1].b : cur, ml = x => x / PIP.ulmm;
+    const go = (x, z, y, speed, pl) => {   // one straight move of the nozzle end (fixed: it keeps its physical time)
+      const a = end(), b = {x, z, y, pl: pl == null ? a.pl : pl}, prof = moveProfile(x - a.x, z - a.z, y - a.y, speed);
+      if (prof.T <= 0) return null;
+      ph.push({a, b, prof, T: prof.T, fixed: true});
+      return ph[ph.length - 1];
+    };
+    const plunge = (pl, speed, fixed = false) => {   // a plunger stroke; strokes at the flow rate stretch to fill the event
+      const a = end();
+      if (Math.abs(pl - a.pl) < 1e-6) return null;
+      ph.push({a, b: {...a, pl}, prof: null, T: trapezoid(Math.abs(pl - a.pl), Math.min(speed || MOT.p.v, MOT.p.v), MOT.p.a, MOT.p.v0).T, fixed});
+      return ph[ph.length - 1];
+    };
+    const moveTo = (lw, well, x, z, ycp, stop) => {   // the engine's arc to a stop; ycp: the critical point's height
+      const a = end(), off = tip ? tip.eff : 0;
+      let kind = 'general';
+      if (lw !== '@trash' && loc && loc.lw === lw) kind = loc.well === well ? 'direct' : 'labware';
+      if (kind === 'direct') go(x, z, ycp + off);
+      else {
+        const low = kind === 'labware' ? H[lw] : tallest, margin = kind === 'labware' ? ARC.lw : ARC.gen;
+        const travel = Math.max(Math.min(HOME.y - off, Math.max(low + margin, ycp)), a.y - off);
+        go(a.x, a.z, travel + off); go(x, z, travel + off); go(x, z, ycp + off);
+      }
+      loc = {lw, well};
+      if (stop) stops.push({i, type: e.type, x, z, y: ycp, multi: stop === 'multi'});
+    };
+    if (e.type === 'pick') {   // nozzles onto the tip tops, press in at the press speed, back up; the plunger goes to the bottom
+      const k = KIND[e.tips], w = wellPos(e.tips, e.slot, 0, e.col - 1), topY = k.oz + k.bot + k.depth, ti = tipInfo(e.tips, PIP.model);
+      tip = null;
+      moveTo('tips:' + e.slot, String(e.col), w.x, w.z, topY, 'a1');
+      const a = end(), down = go(a.x, a.z, a.y - PIP.press, PIP.pressV, PIP.bottom);
+      if (down) down.act = Math.min(1, ti.ovl / PIP.press);   // seated once the nozzles are in by the overlap
+      go(a.x, a.z, a.y, PIP.pressV);
+      tip = {type: e.tips, ...ti}; fam = e.tips; ready = true;
+    } else if (e.type === 'drop') {   // over the trash: plunger to the bottom, on to the eject position (the tips fall), back
+      const sx = G(nDrop++ % 2 ? 'trash.spot_left_x' : 'trash.spot_right_x'), sz = ZB - G('trash.center_y') - PIP.half;
+      moveTo('@trash', '', sx, sz, G('trash.area_z'), 'multi');
+      plunge(PIP.bottom, null, true);
+      const ej = plunge(PIP.drop, PIP.ejectV, true);
+      if (ej) { ej.act = 1; ej.drop = tip ? tip.type : null; }
+      plunge(PIP.bottom, null, true);
+      tip = null; ready = true;
+    } else if (e.lw && KIND[e.lw]) {   // aspirate, dispense or mix at one well
+      const k = KIND[e.lw], w = wellPos(e.lw, e.slot, e.off || 0, e.col - 1), z = k.multi ? w.z - PIP.half : w.z;
+      const well = `${e.off || 0}:${e.col}`, ycp = k.oz + k.bot + (e.z != null ? e.z : 1);
+      if (e.type !== 'disp' && !ready) {   // after a push-out the engine stops at the well top and resets the plunger first
+        moveTo(e.lw, well, w.x, z, k.oz + k.bot + k.depth);
+        plunge(PIP.bottom);
+        ready = true;
+      }
+      moveTo(e.lw, well, w.x, z, ycp, k.multi ? 'multi' : 'a1');
+      let last;
+      if (e.type === 'aspi') last = plunge(end().pl - ml(e.vol));
+      else if (e.type === 'disp') { last = plunge(end().pl + ml(e.vol + (e.push_out || 0))); ready = e.push_out === 0; }
+      else {   // mix: aspirate and dispense in place; the last dispense pushes out the tip's default volume
+        for (let r = 0; r < (e.reps || 1); r++) {
+          plunge(end().pl - ml(e.vol));
+          last = plunge(end().pl + ml(e.vol) + (r === (e.reps || 1) - 1 ? ml(PIP.push(fam)) : 0));
+        }
+        ready = false;
+      }
+      if (last) last.act = 1;
+    }
+    // fit into the simulator's [t0, t1]: moves at their own time when they fit, plunger strokes share the rest
+    const dur = Math.max(1e-6, e.t1 - e.t0), Tf = ph.filter(p => p.fixed).reduce((s, p) => s + p.T, 0);
+    const Ts = ph.filter(p => !p.fixed).reduce((s, p) => s + p.T, 0);
+    const kf = Tf > 0 ? Math.min(1, (Ts > 0 ? 0.75 : 0.95) * dur / Tf) : 1, ks = Ts > 0 ? (dur - Tf * kf) / Ts : 0;
+    let tt = e.t0;
+    for (const p of ph) {
+      const d = p.T * (p.fixed ? kf : ks);
+      segs.push({t0: tt, t1: tt + d, a: p.a, b: p.b, prof: p.prof});
+      if (p.act != null) act[i] = tt + p.act * d;
+      if (p.drop) drops.push({t: tt + d, x: p.b.x, y: p.b.y, z: p.b.z, type: p.drop});
+      tt += d;
+    }
+    cur = end();
+    if (tt < e.t1 - 1e-9) segs.push({t0: tt, t1: e.t1, a: cur, b: cur, prof: null});
+    if (act[i] == null) act[i] = e.t0 + 0.72 * dur;
+  });
+  return {segs, act, drops, stops};
+}
+function pose(time) {   // nozzle A1's end (x, y, z) and the plunger (mm down from the top) at a time
+  const S = PLAN.segs, e = T.events[evAt(time)];
+  if (!S.length) return {...HOME, pl: PIP.top, e};
+  let lo = 0, hi = S.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (S[mid].t0 <= time) lo = mid; else hi = mid - 1; }
+  const s = S[lo], f = s.t1 > s.t0 ? Math.min(1, Math.max(0, (time - s.t0) / (s.t1 - s.t0))) : 1;
+  const q = s.prof && s.prof.L > 0 ? trapS(s.prof, f * s.prof.T) / s.prof.L : f;
+  const at = k => s.a[k] + (s.b[k] - s.a[k]) * q;
+  return {x: at('x'), y: at('y'), z: at('z'), pl: at('pl'), e};
+}
+function doorAngle(time) {   // the operator opens the door during a pause (the door switch pauses the run) and closes it
+  const e = T.events[evAt(time)];
+  if (!e || e.type !== 'pause' || time < e.t0) return 0;
+  const f = (time - e.t0) / Math.max(1e-6, e.t1 - e.t0), ease = q => q <= 0 ? 0 : q >= 1 ? 1 : q * q * (3 - 2 * q);
+  return G('door.open_deg') * Math.min(ease(f / 0.25), ease((1 - f) / 0.25));
+}
+const ejectAt = pl => Math.min(Math.max(pl - PIP.blowout, 0), PIP.drop - PIP.blowout);   // the sleeve moves past blowout
 // what the status light and touchscreen show: Opentrons' status-light colours
 const LIGHT = {idle: [0.9, 0.92, 0.95], run: [0.12, 0.85, 0.4], paused: [0.22, 0.48, 1], done: [0.12, 0.85, 0.4]};
 const WORD = {idle: 'Ready', run: 'Running', paused: 'Paused', done: 'Complete'};
@@ -836,22 +1115,46 @@ function placeCamera() {
   three.robot.roof.visible = !(o.el > 0.95 && c.position.y > YT + 40);   // looking down from above: lift the top housing off
 }
 function drawPip(ps) {
-  const P = three.pip, R = three.robot, G = tipGeo(P.type), on = P.len > 0;
-  P.g.position.set(ps.x, ps.y, ps.z);
-  R.head.position.set(ps.x + 35, 0, ps.z - 73);
-  R.beam.position.z = ps.z - 105;
+  const P = three.pip, R = three.robot, TG = tipGeo(P.type), on = P.on, ti = tipInfo(P.type, PIP.model);
+  P.g.position.set(ps.x, ps.y, ps.z);                       // nozzle A1's end
+  R.head.position.set(ps.x + CAR.x, 0, ps.z - CAR.z);       // the carriage, 21.5 mm right of and 76.5 mm behind it
+  R.beam.position.z = ps.z - CAR.z - 32;
+  const ej = ejectAt(ps.pl), push = Math.max(0, ej - (12 - ti.ovl));   // the sleeve's lower face rests 12 mm above the nozzle end
+  P.ej.position.y = 16 - ej;
+  P.plm.position.y = 296 - ps.pl;
   for (let k = 0; k < 8; k++) {
-    const tp = P.tips[k], fl = P.fils[k], lq = P.fills[k];
+    const tp = P.tips[k], fl = P.fils[k], lq = P.fills[k], y = ti.ovl - push;   // the tip's collar: the nozzle is in by the overlap
     tp.visible = fl.visible = on;
-    if (tp.geometry !== G.tip) { tp.geometry = G.tip; fl.geometry = G.fil; lq.geometry = G.lq; }
+    if (tp.geometry !== TG.tip) { tp.geometry = TG.tip; fl.geometry = TG.fil; lq.geometry = TG.lq; }
+    tp.position.y = fl.position.y = y;
     const load = tipsNow && tipsNow[k] ? tipsNow[k] : null;
-    const frac = load && load[0] > 0 ? Math.min(1, load[0] / (P.cap || 200)) : 0;
+    const frac = load && load[0] > 0 ? Math.min(1, load[0] / (TIPCAP[P.type] || 200)) : 0;
     lq.visible = on && frac > 0;
     if (lq.visible) {
-      lq.position.set(0, -P.len, k * 9); lq.scale.setScalar(Math.max(0.15, Math.cbrt(frac)));
+      lq.position.set(0, y - TG.L, k * PIP.pitch); lq.scale.setScalar(Math.max(0.15, Math.cbrt(frac)));
       lq.material.color.set(load[1] || '#d6e8f7'); lq.material.opacity = alphaFor(lq.material.color);
     }
   }
+  // tips just ejected fall into the bin
+  let d = null;
+  for (const x of PLAN.drops) { if (x.t <= t) d = x; else break; }
+  const dt = d ? t - d.t : 1, fall = P.fall;
+  fall.visible = false;
+  if (d && d.type && dt < 0.4) {
+    const f = tipInfo(d.type, PIP.model), FG = tipGeo(d.type), y = d.y + f.ovl - (PIP.drop - PIP.blowout - (12 - f.ovl)) - 4905 * dt * dt;
+    if (y - FG.L > 2) {
+      fall.visible = true; fall.position.set(d.x, y, d.z);
+      fall.children.forEach((m, j) => { m.geometry = j % 2 ? FG.fil : FG.tip; });
+    }
+  }
+}
+function partsLine(ps) {   // the moving parts' state, read off the same pose the 3D view draws
+  const P = three.pip, ti = P.on ? tipInfo(P.type, PIP.model) : null, door = doorAngle(t), n = x => x.toFixed(1);
+  const items = [['Plunger', `${n(ps.pl)} mm`], ['Ejector', `${n(ejectAt(ps.pl))} mm`], ['Nozzle Z', `${n(ps.y)} mm`],
+    ['Tip end Z', ti ? `${n(ps.y - ti.eff)} mm` : 'no tips'], ['Gripper', `parked, Z ${n(JAW.y)} mm, jaws ${G('grip.jaw_max')} mm`],
+    ['Door', door > 0.5 ? `open ${Math.round(door)} deg` : 'closed']];
+  const html = items.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  if (html !== partsLine.last) { $('#parts').innerHTML = html; partsLine.last = html; }   // touch the DOM only on a change
 }
 function setLight(st, now) {
   const c = LIGHT[st.k], p = st.pulse && !reduce ? 0.35 + 0.65 * (0.5 + 0.5 * Math.cos(now / 1000 * Math.PI)) : 1;
@@ -941,9 +1244,10 @@ function frame(now) {
     applyTo(t);
     const ps = pose(t);
     drawPip(ps); placeCamera(); drawScreen(st);
+    three.robot.door.rotation.x = -doorAngle(t) * Math.PI / 180;   // hinged at the top edge: the bottom swings out and up
     three.renderer.shadowMap.needsUpdate = true;
     three.renderer.render(three.scene, three.camera);
-    labels(); hud(ps); plate();
+    labels(); hud(ps); plate(); partsLine(ps);
     $('#scrub').value = String(Math.round(1000 * t / T.seconds));
     $('#clock').textContent = `${fmtT(t)} / ${fmtT(T.seconds)}`;
   } else three.renderer.render(three.scene, three.camera);
