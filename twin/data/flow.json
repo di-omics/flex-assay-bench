@@ -1,0 +1,1628 @@
+{
+ "schema": "flexbench.flow/1",
+ "label": "SIMULATED: volumes from the simulator's clean run (pipetting noise included); tips and labware from the twin's command list. Nothing here was measured.",
+ "flows": {
+  "dye_plate": {
+   "id": "dye_plate",
+   "title": "Dyed water, 11-point dilution",
+   "protocol_file": "protocols/dye_96_p1000.py",
+   "in": {
+    "reagents": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "water",
+      "where": "A1",
+      "uL": 10200.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "dye stock (food dye diluted in water)",
+      "where": "A3",
+      "uL": 1400.0
+     }
+    ],
+    "tips": [
+     {
+      "tips": "t200",
+      "racks": 1,
+      "columns": 12,
+      "count": 96
+     }
+    ],
+    "labware": [
+     {
+      "kind": "plate96",
+      "label": "Plate",
+      "slot": "B2",
+      "filled": false
+     },
+     {
+      "kind": "res12",
+      "label": "Reservoir",
+      "slot": "D2",
+      "filled": true
+     }
+    ]
+   },
+   "out": {
+    "plates": [
+     {
+      "kind": "plate96",
+      "label": "Plate",
+      "slot": "B2",
+      "wells": 96,
+      "uL": 9664.4,
+      "loaded_with_liquid": false
+     }
+    ],
+    "tips_to_trash": 96,
+    "waste": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A12",
+      "name": "empty (waste)",
+      "uL": 802.9
+     }
+    ],
+    "leftover": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A1",
+      "name": "water",
+      "uL": 537.8
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A3",
+      "name": "dye stock (food dye diluted in water)",
+      "uL": 594.5
+     }
+    ]
+   },
+   "operator": [
+    {
+     "step": "read",
+     "text": "Take the READ plate off the deck. Photograph it from above beside the hand-made STD plate, both on the white card or light box. Read absorbance too if a reader is free.",
+     "offdeck_min": null
+    }
+   ],
+   "balance": {
+    "in_uL": 11600.0,
+    "out_uL": 11599.6
+   }
+  },
+  "dye_deepwell": {
+   "id": "dye_deepwell",
+   "title": "Dyed water, 11-point dilution",
+   "protocol_file": "protocols/dye_96_p1000_deepwell.py",
+   "in": {
+    "reagents": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "water",
+      "where": "A1",
+      "uL": 12050.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "dye stock (food dye diluted in water)",
+      "where": "A3",
+      "uL": 1650.0
+     }
+    ],
+    "tips": [
+     {
+      "tips": "t200",
+      "racks": 2,
+      "columns": 14,
+      "count": 112
+     }
+    ],
+    "labware": [
+     {
+      "kind": "deep96",
+      "label": "Dilution plate",
+      "slot": "C2",
+      "filled": false
+     },
+     {
+      "kind": "plate96",
+      "label": "Plate",
+      "slot": "B2",
+      "filled": false
+     },
+     {
+      "kind": "res12",
+      "label": "Reservoir",
+      "slot": "D2",
+      "filled": true
+     }
+    ]
+   },
+   "out": {
+    "plates": [
+     {
+      "kind": "deep96",
+      "label": "Dilution plate",
+      "slot": "C2",
+      "wells": 88,
+      "uL": 2886.5,
+      "loaded_with_liquid": false
+     },
+     {
+      "kind": "plate96",
+      "label": "Plate",
+      "slot": "B2",
+      "wells": 96,
+      "uL": 9675.1,
+      "loaded_with_liquid": false
+     }
+    ],
+    "tips_to_trash": 112,
+    "waste": [],
+    "leftover": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A1",
+      "name": "water",
+      "uL": 535.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A3",
+      "name": "dye stock (food dye diluted in water)",
+      "uL": 603.9
+     }
+    ]
+   },
+   "operator": [
+    {
+     "step": "read",
+     "text": "Take the READ plate off the deck. Photograph it from above beside the hand-made STD plate, both on the white card or light box. Read absorbance too if a reader is free.",
+     "offdeck_min": null
+    }
+   ],
+   "balance": {
+    "in_uL": 13700.0,
+    "out_uL": 13700.5
+   }
+  },
+  "ip1_96": {
+   "id": "ip1_96",
+   "title": "IP-One (Gq)",
+   "protocol_file": "protocols/ip1_96_p1000.py",
+   "in": {
+    "reagents": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "stimulation buffer (1X)",
+      "where": "A1",
+      "uL": 9100.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "stimulation buffer + matched DMSO (diluent)",
+      "where": "A2",
+      "uL": 5700.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "cells in stimulation buffer",
+      "where": "A3",
+      "uL": 4000.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "donor working solution (cryptate)",
+      "where": "A5",
+      "uL": 2550.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "acceptor working solution (d2)",
+      "where": "A4",
+      "uL": 2300.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "Lysis & Detection Buffer (negative controls)",
+      "where": "A6",
+      "uL": 850.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std0",
+      "where": "A12",
+      "uL": 230.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std1",
+      "where": "B12",
+      "uL": 230.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std2",
+      "where": "C12",
+      "uL": 230.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std3",
+      "where": "D12",
+      "uL": 230.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std4",
+      "where": "E12",
+      "uL": 230.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std5",
+      "where": "F12",
+      "uL": 230.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std6",
+      "where": "G12",
+      "uL": 230.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std7",
+      "where": "H12",
+      "uL": 230.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "carbachol 2 mM in DMSO",
+      "where": "A1, E1",
+      "uL": 36.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "test-1 2 mM in DMSO",
+      "where": "B1, F1",
+      "uL": 36.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "test-2 2 mM in DMSO",
+      "where": "C1, G1",
+      "uL": 36.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "test-3 2 mM in DMSO",
+      "where": "D1, H1",
+      "uL": 36.0
+     }
+    ],
+    "tips": [
+     {
+      "tips": "t50",
+      "racks": 2,
+      "columns": 16,
+      "count": 128
+     },
+     {
+      "tips": "t200",
+      "racks": 2,
+      "columns": 13,
+      "count": 104
+     },
+     {
+      "tips": "t1000",
+      "racks": 1,
+      "columns": 1,
+      "count": 8
+     }
+    ],
+    "labware": [
+     {
+      "kind": "deep96",
+      "label": "Dilution plate",
+      "slot": "C2",
+      "filled": true
+     },
+     {
+      "kind": "pcr96",
+      "label": "Compound stocks",
+      "slot": "D1",
+      "filled": true
+     },
+     {
+      "kind": "plate96",
+      "label": "Assay plate",
+      "slot": "B2",
+      "filled": false
+     },
+     {
+      "kind": "plate96s",
+      "label": "Standards plate",
+      "slot": "B3",
+      "filled": false
+     },
+     {
+      "kind": "res12",
+      "label": "Reservoir",
+      "slot": "D2",
+      "filled": true
+     }
+    ]
+   },
+   "out": {
+    "plates": [
+     {
+      "kind": "deep96",
+      "label": "Dilution plate",
+      "slot": "C2",
+      "wells": 96,
+      "uL": 9930.3,
+      "loaded_with_liquid": true
+     },
+     {
+      "kind": "pcr96",
+      "label": "Compound stocks",
+      "slot": "D1",
+      "wells": 8,
+      "uL": 63.7,
+      "loaded_with_liquid": true
+     },
+     {
+      "kind": "plate96",
+      "label": "Assay plate",
+      "slot": "B2",
+      "wells": 96,
+      "uL": 9685.3,
+      "loaded_with_liquid": false
+     },
+     {
+      "kind": "plate96s",
+      "label": "Standards plate",
+      "slot": "B3",
+      "wells": 32,
+      "uL": 3235.7,
+      "loaded_with_liquid": false
+     }
+    ],
+    "tips_to_trash": 240,
+    "waste": [],
+    "leftover": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A1",
+      "name": "stimulation buffer (1X)",
+      "uL": 544.7
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A2",
+      "name": "stimulation buffer + matched DMSO (diluent)",
+      "uL": 590.5
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A3",
+      "name": "cells in stimulation buffer",
+      "uL": 613.6
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A4",
+      "name": "acceptor working solution (d2)",
+      "uL": 604.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A5",
+      "name": "donor working solution (cryptate)",
+      "uL": 609.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A6",
+      "name": "Lysis & Detection Buffer (negative controls)",
+      "uL": 607.5
+     }
+    ]
+   },
+   "operator": [
+    {
+     "step": "stimulate",
+     "text": "Seal the assay plate, incubate 60 min at 37 C (30 to 120 (manual p5: optimize)). Return it to B2 in the same orientation, then resume.",
+     "offdeck_min": 60
+    },
+    {
+     "step": "detect",
+     "text": "Lid or seal, 60 min at room temperature, then read HTRF 665/620 (HTRF, terbium cryptate donor; read 665 nm and 620 nm).",
+     "offdeck_min": 60
+    }
+   ],
+   "balance": {
+    "in_uL": 26484.0,
+    "out_uL": 26484.3
+   }
+  },
+  "camp_gs_96": {
+   "id": "camp_gs_96",
+   "title": "cAMP Gs",
+   "protocol_file": "protocols/camp_gs_96_p1000.py",
+   "in": {
+    "reagents": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "stimulation buffer (1X) + IBMX 0.5 mM",
+      "where": "A1",
+      "uL": 9550.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "stimulation buffer + matched DMSO (diluent)",
+      "where": "A2",
+      "uL": 5600.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "donor working solution (cryptate)",
+      "where": "A5",
+      "uL": 3800.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "acceptor working solution (d2)",
+      "where": "A4",
+      "uL": 3400.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "cells in stimulation buffer",
+      "where": "A3",
+      "uL": 3000.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "Lysis & Detection Buffer (negative controls)",
+      "where": "A6",
+      "uL": 1000.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std0",
+      "where": "A12",
+      "uL": 95.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std1",
+      "where": "B12",
+      "uL": 95.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std2",
+      "where": "C12",
+      "uL": 95.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std3",
+      "where": "D12",
+      "uL": 95.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std4",
+      "where": "E12",
+      "uL": 95.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std5",
+      "where": "F12",
+      "uL": 95.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std6",
+      "where": "G12",
+      "uL": 95.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std7",
+      "where": "H12",
+      "uL": 95.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "isoproterenol 2 mM in DMSO",
+      "where": "A1, E1",
+      "uL": 36.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "test-1 2 mM in DMSO",
+      "where": "B1, F1",
+      "uL": 36.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "test-2 2 mM in DMSO",
+      "where": "C1, G1",
+      "uL": 36.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "test-3 2 mM in DMSO",
+      "where": "D1, H1",
+      "uL": 36.0
+     }
+    ],
+    "tips": [
+     {
+      "tips": "t50",
+      "racks": 2,
+      "columns": 18,
+      "count": 144
+     },
+     {
+      "tips": "t200",
+      "racks": 1,
+      "columns": 12,
+      "count": 96
+     },
+     {
+      "tips": "t1000",
+      "racks": 1,
+      "columns": 1,
+      "count": 8
+     }
+    ],
+    "labware": [
+     {
+      "kind": "deep96",
+      "label": "Dilution plate",
+      "slot": "C2",
+      "filled": true
+     },
+     {
+      "kind": "pcr96",
+      "label": "Compound stocks",
+      "slot": "D1",
+      "filled": true
+     },
+     {
+      "kind": "plate96",
+      "label": "Assay plate",
+      "slot": "B2",
+      "filled": false
+     },
+     {
+      "kind": "plate96s",
+      "label": "Standards plate",
+      "slot": "B3",
+      "filled": false
+     },
+     {
+      "kind": "res12",
+      "label": "Reservoir",
+      "slot": "D2",
+      "filled": true
+     }
+    ]
+   },
+   "out": {
+    "plates": [
+     {
+      "kind": "deep96",
+      "label": "Dilution plate",
+      "slot": "C2",
+      "wells": 96,
+      "uL": 10828.6,
+      "loaded_with_liquid": true
+     },
+     {
+      "kind": "pcr96",
+      "label": "Compound stocks",
+      "slot": "D1",
+      "wells": 8,
+      "uL": 63.7,
+      "loaded_with_liquid": true
+     },
+     {
+      "kind": "plate96",
+      "label": "Assay plate",
+      "slot": "B2",
+      "wells": 96,
+      "uL": 9686.8,
+      "loaded_with_liquid": false
+     },
+     {
+      "kind": "plate96s",
+      "label": "Standards plate",
+      "slot": "B3",
+      "wells": 32,
+      "uL": 3242.1,
+      "loaded_with_liquid": false
+     }
+    ],
+    "tips_to_trash": 248,
+    "waste": [],
+    "leftover": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A1",
+      "name": "stimulation buffer (1X) + IBMX 0.5 mM",
+      "uL": 550.1
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A2",
+      "name": "stimulation buffer + matched DMSO (diluent)",
+      "uL": 570.4
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A3",
+      "name": "cells in stimulation buffer",
+      "uL": 581.2
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A4",
+      "name": "acceptor working solution (d2)",
+      "uL": 572.3
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A5",
+      "name": "donor working solution (cryptate)",
+      "uL": 564.6
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A6",
+      "name": "Lysis & Detection Buffer (negative controls)",
+      "uL": 593.8
+     }
+    ]
+   },
+   "operator": [
+    {
+     "step": "stimulate",
+     "text": "Seal the assay plate, incubate 30 min at 37 C (manual: appropriate time; 30 min is our starting point). Return it to B2 in the same orientation, then resume.",
+     "offdeck_min": 30
+    },
+    {
+     "step": "detect",
+     "text": "Lid or seal, 60 min at room temperature, then read HTRF 665/620 (HTRF, europium cryptate donor; read 665 nm and 620 nm).",
+     "offdeck_min": 60
+    }
+   ],
+   "balance": {
+    "in_uL": 27254.0,
+    "out_uL": 27253.6
+   }
+  },
+  "camp_gi_96": {
+   "id": "camp_gi_96",
+   "title": "cAMP Gi",
+   "protocol_file": "protocols/camp_gi_96_p1000.py",
+   "in": {
+    "reagents": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "stimulation buffer (1X) + IBMX 0.5 mM",
+      "where": "A1",
+      "uL": 8000.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "stimulation buffer + matched DMSO (diluent)",
+      "where": "A2",
+      "uL": 5600.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "donor working solution (cryptate)",
+      "where": "A5",
+      "uL": 3800.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "acceptor working solution (d2)",
+      "where": "A4",
+      "uL": 3400.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "cells in stimulation buffer",
+      "where": "A3",
+      "uL": 3000.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "forskolin working solution",
+      "where": "A7",
+      "uL": 1050.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "Lysis & Detection Buffer (negative controls)",
+      "where": "A6",
+      "uL": 1000.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std0",
+      "where": "A12",
+      "uL": 95.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std1",
+      "where": "B12",
+      "uL": 95.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std2",
+      "where": "C12",
+      "uL": 95.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std3",
+      "where": "D12",
+      "uL": 95.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std4",
+      "where": "E12",
+      "uL": 95.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std5",
+      "where": "F12",
+      "uL": 95.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std6",
+      "where": "G12",
+      "uL": 95.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std7",
+      "where": "H12",
+      "uL": 95.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "carbachol 2 mM in DMSO",
+      "where": "A1, E1",
+      "uL": 36.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "test-1 2 mM in DMSO",
+      "where": "B1, F1",
+      "uL": 36.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "test-2 2 mM in DMSO",
+      "where": "C1, G1",
+      "uL": 36.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "test-3 2 mM in DMSO",
+      "where": "D1, H1",
+      "uL": 36.0
+     }
+    ],
+    "tips": [
+     {
+      "tips": "t50",
+      "racks": 2,
+      "columns": 20,
+      "count": 160
+     },
+     {
+      "tips": "t200",
+      "racks": 1,
+      "columns": 12,
+      "count": 96
+     },
+     {
+      "tips": "t1000",
+      "racks": 1,
+      "columns": 1,
+      "count": 8
+     }
+    ],
+    "labware": [
+     {
+      "kind": "deep96",
+      "label": "Dilution plate",
+      "slot": "C2",
+      "filled": true
+     },
+     {
+      "kind": "pcr96",
+      "label": "Compound stocks",
+      "slot": "D1",
+      "filled": true
+     },
+     {
+      "kind": "plate96",
+      "label": "Assay plate",
+      "slot": "B2",
+      "filled": false
+     },
+     {
+      "kind": "plate96s",
+      "label": "Standards plate",
+      "slot": "B3",
+      "filled": false
+     },
+     {
+      "kind": "res12",
+      "label": "Reservoir",
+      "slot": "D2",
+      "filled": true
+     }
+    ]
+   },
+   "out": {
+    "plates": [
+     {
+      "kind": "deep96",
+      "label": "Dilution plate",
+      "slot": "C2",
+      "wells": 96,
+      "uL": 9656.0,
+      "loaded_with_liquid": true
+     },
+     {
+      "kind": "pcr96",
+      "label": "Compound stocks",
+      "slot": "D1",
+      "wells": 8,
+      "uL": 63.7,
+      "loaded_with_liquid": true
+     },
+     {
+      "kind": "plate96",
+      "label": "Assay plate",
+      "slot": "B2",
+      "wells": 96,
+      "uL": 9699.0,
+      "loaded_with_liquid": false
+     },
+     {
+      "kind": "plate96s",
+      "label": "Standards plate",
+      "slot": "B3",
+      "wells": 32,
+      "uL": 3231.5,
+      "loaded_with_liquid": false
+     }
+    ],
+    "tips_to_trash": 264,
+    "waste": [],
+    "leftover": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A1",
+      "name": "stimulation buffer (1X) + IBMX 0.5 mM",
+      "uL": 583.2
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A2",
+      "name": "stimulation buffer + matched DMSO (diluent)",
+      "uL": 605.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A3",
+      "name": "cells in stimulation buffer",
+      "uL": 580.9
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A4",
+      "name": "acceptor working solution (d2)",
+      "uL": 568.3
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A5",
+      "name": "donor working solution (cryptate)",
+      "uL": 564.8
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A6",
+      "name": "Lysis & Detection Buffer (negative controls)",
+      "uL": 595.1
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A7",
+      "name": "forskolin working solution",
+      "uL": 606.5
+     }
+    ]
+   },
+   "operator": [
+    {
+     "step": "stimulate",
+     "text": "Seal the assay plate, incubate 30 min at 37 C (manual: appropriate time). Return it to B2 in the same orientation, then resume.",
+     "offdeck_min": 30
+    },
+    {
+     "step": "forskolin",
+     "text": "Seal, incubate 30 min at 37 C (kit step 5), return, resume.",
+     "offdeck_min": 30
+    },
+    {
+     "step": "detect",
+     "text": "Lid or seal, 60 min at room temperature, then read HTRF 665/620 (HTRF, europium cryptate donor; read 665 nm and 620 nm).",
+     "offdeck_min": 60
+    }
+   ],
+   "balance": {
+    "in_uL": 26754.0,
+    "out_uL": 26754.0
+   }
+  },
+  "barr_day1": {
+   "id": "barr_day1",
+   "title": "Beta-arrestin, day 1",
+   "protocol_file": "protocols/barr_96_p1000_day1.py",
+   "in": {
+    "reagents": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "eXpress cells in CP reagent (day 1)",
+      "where": "A3",
+      "uL": 10200.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "CP reagent + matched DMSO (diluent)",
+      "where": "A2",
+      "uL": 5900.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "detection working solution 19:5:1 (day 2, make within 8 h... use fresh)",
+      "where": "A4",
+      "uL": 5900.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "CP reagent",
+      "where": "A1",
+      "uL": 2000.0
+     }
+    ],
+    "tips": [
+     {
+      "tips": "t200",
+      "racks": 2,
+      "columns": 1,
+      "count": 8
+     }
+    ],
+    "labware": [
+     {
+      "kind": "plate96",
+      "label": "Assay plate",
+      "slot": "B2",
+      "filled": false
+     },
+     {
+      "kind": "res12",
+      "label": "Reservoir",
+      "slot": "D2",
+      "filled": true
+     }
+    ]
+   },
+   "out": {
+    "plates": [
+     {
+      "kind": "plate96",
+      "label": "Assay plate",
+      "slot": "B2",
+      "wells": 96,
+      "uL": 9662.4,
+      "loaded_with_liquid": false
+     }
+    ],
+    "tips_to_trash": 8,
+    "waste": [],
+    "leftover": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A1",
+      "name": "CP reagent",
+      "uL": 2000.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A2",
+      "name": "CP reagent + matched DMSO (diluent)",
+      "uL": 5900.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A3",
+      "name": "eXpress cells in CP reagent (day 1)",
+      "uL": 537.8
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A4",
+      "name": "detection working solution 19:5:1 (day 2, make within 8 h... use fresh)",
+      "uL": 5900.0
+     }
+    ]
+   },
+   "operator": [
+    {
+     "step": "plate_cells",
+     "text": "Lid the plate. Incubate 24 h at 37 C, 5% CO2 (kit p9: 24 or 48 h, per the cell-line datasheet). Then run day 2.",
+     "offdeck_min": 1440.0
+    }
+   ],
+   "balance": {
+    "in_uL": 24000.0,
+    "out_uL": 24000.2
+   }
+  },
+  "barr_day2": {
+   "id": "barr_day2",
+   "title": "Beta-arrestin, day 2",
+   "protocol_file": "protocols/barr_96_p1000_day2.py",
+   "in": {
+    "reagents": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "eXpress cells in CP reagent (day 1)",
+      "where": "A3",
+      "uL": 10200.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "CP reagent + matched DMSO (diluent)",
+      "where": "A2",
+      "uL": 5900.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "detection working solution 19:5:1 (day 2, make within 8 h... use fresh)",
+      "where": "A4",
+      "uL": 5900.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "CP reagent",
+      "where": "A1",
+      "uL": 2000.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "isoproterenol 2 mM in DMSO",
+      "where": "A1, E1",
+      "uL": 36.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "test-1 2 mM in DMSO",
+      "where": "B1, F1",
+      "uL": 36.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "test-2 2 mM in DMSO",
+      "where": "C1, G1",
+      "uL": 36.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "test-3 2 mM in DMSO",
+      "where": "D1, H1",
+      "uL": 36.0
+     }
+    ],
+    "tips": [
+     {
+      "tips": "t50",
+      "racks": 2,
+      "columns": 13,
+      "count": 104
+     },
+     {
+      "tips": "t200",
+      "racks": 2,
+      "columns": 13,
+      "count": 104
+     }
+    ],
+    "labware": [
+     {
+      "kind": "deep96",
+      "label": "Dilution plate",
+      "slot": "C2",
+      "filled": false
+     },
+     {
+      "kind": "pcr96",
+      "label": "Compound stocks",
+      "slot": "D1",
+      "filled": true
+     },
+     {
+      "kind": "plate96",
+      "label": "Assay plate",
+      "slot": "B2",
+      "filled": false
+     },
+     {
+      "kind": "res12",
+      "label": "Reservoir",
+      "slot": "D2",
+      "filled": true
+     }
+    ]
+   },
+   "out": {
+    "plates": [
+     {
+      "kind": "deep96",
+      "label": "Dilution plate",
+      "slot": "C2",
+      "wells": 96,
+      "uL": 5811.6,
+      "loaded_with_liquid": false
+     },
+     {
+      "kind": "pcr96",
+      "label": "Compound stocks",
+      "slot": "D1",
+      "wells": 8,
+      "uL": 63.7,
+      "loaded_with_liquid": true
+     },
+     {
+      "kind": "plate96",
+      "label": "Assay plate",
+      "slot": "B2",
+      "wells": 96,
+      "uL": 6291.8,
+      "loaded_with_liquid": false
+     }
+    ],
+    "tips_to_trash": 208,
+    "waste": [],
+    "leftover": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A1",
+      "name": "CP reagent",
+      "uL": 616.8
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A2",
+      "name": "CP reagent + matched DMSO (diluent)",
+      "uL": 585.2
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A3",
+      "name": "eXpress cells in CP reagent (day 1)",
+      "uL": 10200.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A4",
+      "name": "detection working solution 19:5:1 (day 2, make within 8 h... use fresh)",
+      "uL": 575.1
+     }
+    ]
+   },
+   "operator": [
+    {
+     "step": "stimulate",
+     "text": "Seal the assay plate, incubate 90 min at 37 C (kit: 90 min at 37 C). Return it to B2 in the same orientation, then resume.",
+     "offdeck_min": 90
+    },
+    {
+     "step": "detect",
+     "text": "60 min at room temperature, then read luminescence. Do not shake the plate (kit p22).",
+     "offdeck_min": 60
+    }
+   ],
+   "balance": {
+    "in_uL": 24144.0,
+    "out_uL": 24144.2
+   }
+  },
+  "ip1_384": {
+   "id": "ip1_384",
+   "title": "IP-One (Gq)",
+   "protocol_file": "protocols/ip1_384_p50.py",
+   "in": {
+    "reagents": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "stimulation buffer + matched DMSO (diluent)",
+      "where": "A2",
+      "uL": 5550.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "stimulation buffer (1X)",
+      "where": "A1",
+      "uL": 2300.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "cells in stimulation buffer",
+      "where": "A3",
+      "uL": 1950.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "donor working solution (cryptate)",
+      "where": "A5",
+      "uL": 1300.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "acceptor working solution (d2)",
+      "where": "A4",
+      "uL": 1250.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "name": "Lysis & Detection Buffer (negative controls)",
+      "where": "A6",
+      "uL": 700.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std0",
+      "where": "A12",
+      "uL": 76.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std1",
+      "where": "B12",
+      "uL": 76.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std2",
+      "where": "C12",
+      "uL": 76.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std3",
+      "where": "D12",
+      "uL": 76.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std4",
+      "where": "E12",
+      "uL": 76.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std5",
+      "where": "F12",
+      "uL": 76.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std6",
+      "where": "G12",
+      "uL": 76.0
+     },
+     {
+      "labware": "deep96",
+      "label": "Dilution plate",
+      "name": "Std7",
+      "where": "H12",
+      "uL": 76.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "carbachol 2 mM in DMSO",
+      "where": "A1, E1",
+      "uL": 20.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "test-1 2 mM in DMSO",
+      "where": "B1, F1",
+      "uL": 20.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "test-2 2 mM in DMSO",
+      "where": "C1, G1",
+      "uL": 20.0
+     },
+     {
+      "labware": "pcr96",
+      "label": "Compound stocks",
+      "name": "test-3 2 mM in DMSO",
+      "where": "D1, H1",
+      "uL": 20.0
+     }
+    ],
+    "tips": [
+     {
+      "tips": "t50",
+      "racks": 3,
+      "columns": 30,
+      "count": 240
+     }
+    ],
+    "labware": [
+     {
+      "kind": "deep96",
+      "label": "Dilution plate",
+      "slot": "C2",
+      "filled": true
+     },
+     {
+      "kind": "pcr96",
+      "label": "Compound stocks",
+      "slot": "D1",
+      "filled": true
+     },
+     {
+      "kind": "plate384",
+      "label": "Assay plate (384)",
+      "slot": "B2",
+      "filled": false
+     },
+     {
+      "kind": "res12",
+      "label": "Reservoir",
+      "slot": "D2",
+      "filled": true
+     }
+    ]
+   },
+   "out": {
+    "plates": [
+     {
+      "kind": "deep96",
+      "label": "Dilution plate",
+      "slot": "C2",
+      "wells": 96,
+      "uL": 5351.9,
+      "loaded_with_liquid": true
+     },
+     {
+      "kind": "pcr96",
+      "label": "Compound stocks",
+      "slot": "D1",
+      "wells": 8,
+      "uL": 64.1,
+      "loaded_with_liquid": true
+     },
+     {
+      "kind": "plate384",
+      "label": "Assay plate (384)",
+      "slot": "B2",
+      "wells": 232,
+      "uL": 4687.1,
+      "loaded_with_liquid": false
+     }
+    ],
+    "tips_to_trash": 240,
+    "waste": [],
+    "leftover": [
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A1",
+      "name": "stimulation buffer (1X)",
+      "uL": 594.1
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A2",
+      "name": "stimulation buffer + matched DMSO (diluent)",
+      "uL": 601.3
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A3",
+      "name": "cells in stimulation buffer",
+      "uL": 593.3
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A4",
+      "name": "acceptor working solution (d2)",
+      "uL": 621.8
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A5",
+      "name": "donor working solution (cryptate)",
+      "uL": 596.0
+     },
+     {
+      "labware": "res12",
+      "label": "Reservoir",
+      "where": "A6",
+      "name": "Lysis & Detection Buffer (negative controls)",
+      "uL": 628.2
+     }
+    ]
+   },
+   "operator": [
+    {
+     "step": "stimulate",
+     "text": "Seal the assay plate, incubate 60 min at 37 C (30 to 120 (manual p5: optimize)). Return it to B2 in the same orientation, then resume.",
+     "offdeck_min": 60
+    },
+    {
+     "step": "detect",
+     "text": "Lid or seal, 60 min at room temperature, then read HTRF 665/620 (HTRF, terbium cryptate donor; read 665 nm and 620 nm).",
+     "offdeck_min": 60
+    }
+   ],
+   "balance": {
+    "in_uL": 13738.0,
+    "out_uL": 13737.8
+   }
+  }
+ }
+}

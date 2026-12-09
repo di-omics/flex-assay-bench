@@ -5,9 +5,19 @@ protocol file) on a 3D Flex deck. For each stroke it gets the touched wells'
 volume and colour, and what each tip holds, so the plate fills exactly as the
 simulation says. Faults are variants of the same timeline: the robot moves the
 same way either way; only what lands in the wells changes.
+
+Mix events carry z, the mix height above the well bottom (the protocol mixes at
+the transfer's aspirate height); dispense events carry push_out, the protocol's
+push-out volume (the twin moves the plunger past the bottom by it, and the
+engine then resets the plunger at the next well's top before it aspirates).
+export_flow() writes twin/data/flow.json: per
+protocol, what goes onto the deck (reagents with volumes, tips, labware) and
+what leaves it (plates with their liquid, tips to the trash, waste, leftovers),
+from the twin exports themselves.
 """
 from __future__ import annotations
 
+import ast
 import json
 import math
 import pathlib
@@ -96,6 +106,15 @@ def _events(plan: dict, sim: Sim) -> tuple[list, list]:
         racks.setdefault(r["tips"], []).append(r["slot"])
     used = {t: 0 for t in racks}
     ops = {op["id"]: op for op in plan["ops"]}
+    mix_z = {}          # group -> mix heights in the order the simulator logs them (before, then after, per transfer)
+    push = {}           # group -> push-out per transfer, in dispense order
+    for op in plan["ops"]:
+        if op["op"] == "group":
+            mix_z[op["id"]] = [tr["asp_z"] for tr in op["transfers"]
+                               for k in ("mix_before", "mix_after") if tr.get(k)]
+            push[op["id"]] = [tr.get("push_out") for tr in op["transfers"]]
+    mixes_seen: dict = {}
+    disps_seen: dict = {}
     out, t = [], 0.0
     for e in sim.events:
         p, ct = e["params"], e["commandType"]
@@ -115,9 +134,20 @@ def _events(plan: dict, sim: Sim) -> tuple[list, list]:
         elif ct in ("aspirate", "dispense"):
             ev.update(type=ct[:4], lw=p["labware"], slot=_slot_for(plan, p["labware"]), col=p["col"],
                       off=p["off"], vol=p["volume"], group=p["group"], z=p["z"])
+            if ct == "dispense":
+                k = disps_seen.get(p["group"], 0)
+                disps_seen[p["group"]] = k + 1
+                po = push.get(p["group"], [])
+                if k < len(po) and po[k] is not None:
+                    ev["push_out"] = po[k]
         elif ct == "mix":
             ev.update(type="mix", lw=p["labware"], slot=_slot_for(plan, p["labware"]), col=p["column"],
                       off=p.get("off", 0), vol=p["volume"], reps=p["repetitions"], group=p.get("group"))
+            k = mixes_seen.get(p.get("group"), 0)
+            mixes_seen[p.get("group")] = k + 1
+            zs = mix_z.get(p.get("group"), [])
+            if k < len(zs):
+                ev["z"] = zs[k]
         elif ct == "dropTipInPlace":
             ev.update(type="drop", slot=L.TRASH_SLOT, group=p["group"])
         else:
@@ -267,6 +297,8 @@ TWINS = [
     ("barr_day1", "barr", "96", "p1000", {}, [1], "day 1", "barr_96_p1000_day1.py"),
     ("barr_day2", "barr", "96", "p1000", {}, [2], "day 2", "barr_96_p1000_day2.py"),
     ("ip1_384", "ip1", "384", "p50", {}, None, "", "ip1_384_p50.py"),
+    ("camp_gs_384", "camp_gs", "384", "p50", {}, None, "", "camp_gs_384_p50.py"),
+    ("camp_gi_384", "camp_gi", "384", "p50", {}, None, "", "camp_gi_384_p50.py"),
 ]
 
 
@@ -282,4 +314,103 @@ def export_all(out_dir: pathlib.Path) -> list[dict]:
         index.append({"id": tid, "title": tw["title"], "subtitle": tw["subtitle"], "seconds": tw["seconds"],
                       "variants": {k: v["label"] for k, v in tw["variants"].items()}})
     (out_dir / "index.json").write_text(json.dumps(index, indent=1))
+    export_flow(out_dir)
     return index
+
+
+# ---------------------------------------------------------------- material flow
+FLOW_LABEL = ("SIMULATED: volumes from the simulator's clean run (pipetting noise included); tips and labware from "
+              "the twin's command list. Nothing here was measured.")
+
+
+def protocol_loads(path) -> list:
+    """LIQUIDS of a rendered protocol file ([role, well, name, uL] rows, the loads the App shows), read as a literal."""
+    path = pathlib.Path(path)
+    if not path.exists():
+        return []
+    for node in ast.parse(path.read_text()).body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
+                and node.targets[0].id == "LIQUIDS":
+            return [list(x) for x in ast.literal_eval(node.value)]
+    return []
+
+
+def _wells(ws) -> str:
+    ws = sorted(ws, key=L.well_key)
+    return ", ".join(ws) if len(ws) <= 4 else f"{len(ws)} wells, {ws[0]} to {ws[-1]}"
+
+
+def material_flow(tw: dict, loads: list | None = None) -> dict:
+    """What goes onto the deck and what leaves it in one twin export (clean run). loads: the protocol file's
+    LIQUIDS rows, for the names of every loaded well (the twin's own liquids name the reservoir only). Only labware on
+    this run's deck counts: a 2-day plan's initial wells also list the other day's labware."""
+    on_deck = {d["kind"] for d in tw["deck"] if d["kind"] not in ("tips", "trash")}
+    init = {(lw, w): v for lw, w, v, _c in tw["initial"] if lw in on_deck}
+    final = dict(init)
+    for _i, ups in tw["variants"]["clean"]["wells"]:
+        for lw, w, v, _c in ups:
+            if lw in on_deck:
+                final[(lw, w)] = v
+    labels = {d["kind"]: d["label"] for d in tw["deck"] if d["kind"] not in ("tips", "trash")}
+    slots = {d["kind"]: d["slot"] for d in tw["deck"] if d["kind"] not in ("tips", "trash")}
+    names = {("res12", x["where"].split()[-1]): x["what"] for x in tw["liquids"]}
+    for role, well, name, _v in loads or []:
+        names.setdefault((role, well), name)
+    waste = {("res12", x["where"].split()[-1]) for x in tw["liquids"] if str(x["what"]).startswith("empty")}
+    groups: dict = {}
+    for (lw, w), v in init.items():
+        if v > 0:
+            g = groups.setdefault((lw, names.get((lw, w), "liquid")), {"wells": [], "uL": 0.0})
+            g["wells"].append(w)
+            g["uL"] += v
+    reagents = [{"labware": lw, "label": labels.get(lw, lw), "name": n, "where": _wells(g["wells"]),
+                 "uL": round(g["uL"], 1)} for (lw, n), g in sorted(groups.items(), key=lambda kv: -kv[1]["uL"])]
+    picks = [e for e in tw["events"] if e["type"] == "pick"]
+    tips = []
+    for tt in sorted({e["tips"] for e in picks}, key=lambda x: int(x[1:])):
+        cols = sum(e["tips"] == tt for e in picks)
+        racks = sum(1 for d in tw["deck"] if d["kind"] == "tips" and d.get("tips") == tt)
+        tips.append({"tips": tt, "racks": racks, "columns": cols, "count": 8 * cols})
+    used_lw = [d for d in tw["deck"] if d["kind"] not in ("tips", "trash")]
+    labware_in = [{"kind": d["kind"], "label": d["label"], "slot": d["slot"],
+                   "filled": any(v > 0 for (lw, _w), v in init.items() if lw == d["kind"])} for d in used_lw]
+    plates, leftover, waste_out = [], [], []
+    for lw in [d["kind"] for d in used_lw]:
+        vols = {w: v for (l2, w), v in final.items() if l2 == lw and v > 0.05}
+        if lw != "res12":            # every plate leaves the deck with what it holds
+            plates.append({"kind": lw, "label": labels.get(lw, lw), "slot": slots.get(lw), "wells": len(vols),
+                           "uL": round(sum(vols.values()), 1),
+                           "loaded_with_liquid": any(v > 0 for (l2, _w), v in init.items() if l2 == lw)})
+            continue
+        for w, v in sorted(vols.items(), key=lambda kv: L.well_key(kv[0])):
+            row = {"labware": lw, "label": labels.get(lw, lw), "where": w, "name": names.get((lw, w), ""),
+                   "uL": round(v, 1)}
+            (waste_out if (lw, w) in waste else leftover).append(row)
+    drops = sum(1 for e in tw["events"] if e["type"] == "drop")
+    operator = [{"step": e.get("step"), "text": e.get("text", ""), "offdeck_min": e.get("offdeck_min")}
+                for e in tw["events"] if e["type"] == "pause"]
+    return {"id": tw["id"], "title": tw["title"], "protocol_file": tw["protocol_file"],
+            "in": {"reagents": reagents, "tips": tips, "labware": labware_in},
+            "out": {"plates": plates, "tips_to_trash": 8 * drops, "waste": waste_out, "leftover": leftover},
+            "operator": operator,
+            "balance": {"in_uL": round(sum(init.values()), 1), "out_uL": round(sum(final.values()), 1)}}
+
+
+def export_flow(out_dir, proto_root=None) -> dict:
+    """Write flow.json (material flow per twin) from the twin exports already in out_dir."""
+    out_dir = pathlib.Path(out_dir)
+    root = pathlib.Path(proto_root) if proto_root else pathlib.Path(__file__).resolve().parent.parent
+    order = [t[0] for t in TWINS]
+    flows = {}
+    for tid in order + sorted(p.stem for p in out_dir.glob("*.json")
+                              if p.stem not in order and p.stem not in ("index", "flow", "geometry", "layout")):
+        f = out_dir / f"{tid}.json"
+        if not f.exists():
+            continue
+        tw = json.loads(f.read_text())
+        if tw.get("schema") != "flexbench.twin/1":
+            continue
+        flows[tid] = material_flow(tw, protocol_loads(root / tw["protocol_file"]))
+    doc = {"schema": "flexbench.flow/1", "label": FLOW_LABEL, "flows": flows}
+    (out_dir / "flow.json").write_text(json.dumps(doc, indent=1, ensure_ascii=True) + "\n")
+    return doc
