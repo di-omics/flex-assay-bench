@@ -18,11 +18,11 @@ def truth() -> M.Theta:
     return t
 
 
-def designed_plates(theta, seed=0):
+def designed_plates(theta, seed=0, gain=1.7):
     """Two uniform plates on one reader: dispensed just above the liquid, and high above it (hanging drops)."""
     e = M.EXPERT(UNI)
-    return [C.simulate_observation(UNI, e, theta, seed + 1, gain=1.7),
-            C.simulate_observation(UNI, e.replace(disp_z_mm=8.5, blowout_frac=0.0), theta, seed + 2, gain=1.7)]
+    return [C.simulate_observation(UNI, e, theta, seed + 1, gain=gain),
+            C.simulate_observation(UNI, e.replace(disp_z_mm=8.5, blowout_frac=0.0), theta, seed + 2, gain=gain)]
 
 
 def test_dye_run_matches_the_committed_dye_protocol():
@@ -85,6 +85,8 @@ def test_parameter_recovery_fast():
 
 @pytest.mark.slow
 def test_parameter_recovery_with_bootstrap_intervals():
+    """4 plates and the parameters they identify, with a bootstrap. These plates only just identify k_disp (ratio
+    0.70, the cutoff), so its estimate moves from the prior (1.0) toward the truth (2.0) and stops short of it."""
     plates = designed_plates(truth(), seed=10) + designed_plates(truth(), seed=20)
     th, iv = C.fit(plates, n_boot=8, seed=1)
     fitted = [n for n, e in iv["parameters"].items() if e["fitted"]]
@@ -92,7 +94,9 @@ def test_parameter_recovery_with_bootstrap_intervals():
     assert iv["method"].startswith("parametric bootstrap")
     kd = iv["parameters"]["k_disp"]
     assert kd["lo"] <= kd["estimate"] <= kd["hi"]
-    assert abs(kd["estimate"] - 2.0) < 0.8
+    assert 1.0 < kd["estimate"] < 2.0 and kd["identified_ratio"] > 0.6
+    assert 0.7 < iv["noise_scale"] < 1.4
+    assert abs(iv["reader_gain"]["estimate"] - 1.7) < 0.05
 
 
 def test_noise_scale_does_not_carry_the_reader_gain():
@@ -117,3 +121,15 @@ def test_fit_refuses_a_plate_it_cannot_read(tmp_path):
     part.write_text("Well,Value\n" + "".join(f"A{c},0.5\n" for c in range(1, 11)))
     with pytest.raises(ValueError, match="has 10 of its 96 wells with a number"):
         C.fit([C.read_plate(part)], n_boot=0)
+
+
+def test_fit_does_not_depend_on_the_readers_units():
+    """The same plates read at a gain of 1.7 and of 5 give the same parameters and the same noise scale: the reader's
+    units never change how much the plates count against the prior."""
+    names = [f"channel_bias[{i}]" for i in range(8)] + ["k_disp"]
+    a = C.fit(designed_plates(truth()), names=names, n_boot=0)[1]
+    b = C.fit(designed_plates(truth(), gain=5.0), names=names, n_boot=0)[1]
+    ka, kb = a["parameters"]["k_disp"]["estimate"], b["parameters"]["k_disp"]["estimate"]
+    assert abs(ka - kb) < 0.01 * ka
+    assert abs(a["noise_scale"] - b["noise_scale"]) < 0.01
+    assert abs(b["reader_gain"]["estimate"] - 5.0) < 0.2

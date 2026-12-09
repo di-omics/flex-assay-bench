@@ -31,9 +31,10 @@ from flexbench.design import Config, build
 PLANS = {"dye_plate": {"assay": "dye", "dye_layout": "plate"},
          "dye_deep_well": {"assay": "dye", "dye_layout": "deep_well"},
          "ip1_96": {"assay": "ip1", "fmt": "96", "pipette": "p1000"}}
-# groups, transfers, mix_after, mix_before, pauses: the plans this runner was checked against (6 Dec 2026); ip1_96
-# since with the bench rules (cells resuspended before every 2nd stroke; add-cells and add-detection pauses), by dry run
-SHAPE = {"dye_plate": (12, 24, 11, 0, 1), "dye_deep_well": (14, 34, 11, 0, 1), "ip1_96": (30, 82, 10, 6, 4)}
+# groups, transfers, mix_after, mix_before, pauses: the plans this runner was checked against, by dry run. ip1_96 with
+# the bench rules: cells resuspended before every 2nd stroke; an add-cells pause; the detection reagents loaded during
+# the last incubation's pause, so no pause of its own before detection (the fake walks every plan below)
+SHAPE = {"dye_plate": (12, 24, 11, 0, 1), "dye_deep_well": (14, 34, 11, 0, 1), "ip1_96": (30, 82, 10, 6, 3)}
 NO_ROBOT = "192.0.2.1"   # TEST-NET-1 (RFC 5737): reserved for documentation, never a robot
 PLR_SRC = pathlib.Path(os.environ.get("FLEXBENCH_PLR_SRC", "/nonexistent"))
 HEAD_METHODS = ("pick_up_tips", "drop_tips", "discard_tips", "aspirate", "aspirate_container", "dispense",

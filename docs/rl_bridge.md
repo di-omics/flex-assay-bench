@@ -128,6 +128,10 @@ than the expert. Reproduce: `python -m flexbench.lhpolicy eval`.
 - Level 4 needs at least 20 paired runs on hardware (expert and policy on the same day, same reagents),
   in 2 sessions a week apart, with the paired difference and its 95 percent interval reported the same
   way as above. None has been run.
+- A fitted parameter that the plates only just identify keeps much of its prior, and its bootstrap interval
+  can miss the truth. In the recovery test, 4 simulated uniform plates identify k_disp at a ratio of 0.70
+  (the cutoff): the fit gives 1.15 for a true 2.0, with a bootstrap interval of 0.71 to 1.59. The reader's
+  units change none of this: the same plates read at a gain of 1, 1.7 or 5 give the same fit.
 
 ## What the first real plates will change
 
