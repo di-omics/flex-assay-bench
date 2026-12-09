@@ -2,7 +2,7 @@
   "title": "Action envelope for liquid classes on the Flex 8-channel 1000 uL head",
   "author": "Di Hu",
   "version": 1,
-  "note": "Fixed limits that flexbench/envelope.py applies to every liquid class before the twin scores it or a protocol is written. A policy proposes; this file disposes. It is plain data and is never learned or tuned by training. source owner = a limit the owner set; source maker = the pipette's own limit in opentrons_shared_data 10.1.0; source draft = a conservative default that waits for the owner's confirmation.",
+  "note": "Fixed limits that flexbench/envelope.py applies to every liquid class before the twin scores it or a protocol is written. A policy proposes; this file disposes. It is plain data and is never learned or tuned by training. source owner = a limit I set; source maker = the pipette's own limit in opentrons_shared_data 10.1.0; source draft = a conservative default that waits for the owner's confirmation.",
   "global": {
     "liquid_margin_mm": {
       "value": 0.5, "source": "owner",

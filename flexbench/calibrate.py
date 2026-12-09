@@ -14,7 +14,7 @@ fit(observations, prior) -> (theta_hat, intervals)
 - intervals: parametric bootstrap (refit simulated plates drawn from the fitted model), or the Laplace
   approximation when n_boot=0.
 
-The first real plate this is meant for is the owner's dye plate: an 11-point 2-fold dilution in 8
+The first real plate this is meant for is my dye plate: an 11-point 2-fold dilution in 8
 replicate rows with a water column, exactly as protocols/dye_96_p1000.py runs it (dye_run() describes
 those settings to the twin). read_plate(path) reads its CSV with ingest.read_plate_csv. Fitted values
 are only as good as the plates: a single dilution plate identifies the row pattern and the readout noise,
@@ -67,7 +67,7 @@ class Observation:
 
 
 def dye_run() -> tuple[M.Task, M.LiquidClass, dict]:
-    """The owner's dye plate as protocols/dye_96_p1000.py runs it, from design.build: water into columns
+    """My dye plate as protocols/dye_96_p1000.py runs it, from design.build: water into columns
     1-11 and 12 by contact, the dye stock into column 11's water and mixed, ten 2-fold carries with fresh
     tips, the last carry's extra to the waste trough. Flows are labware.FLOW for the 200 uL tips (the plan
     leaves flow unset), push-out is design._push_out. Returns (task, main class, per-step classes)."""
@@ -96,7 +96,7 @@ def dye_run() -> tuple[M.Task, M.LiquidClass, dict]:
     stock = prep["transfers"][0]
     task = M.Task("dilution", "dye", D, "plate96", fold=round((D + T) / T, 6), points=len(
         [g for g in groups if g["step"] == "serial_dilution"]) + 1, top_fraction=round(stock["vol"] / (D + T), 6),
-        name="owner dye plate as committed (protocols/dye_96_p1000.py)")
+        name="dye plate as committed (protocols/dye_96_p1000.py)")
     waste = next(tr for g in groups if g["step"] == "serial_dilution" for tr in g["transfers"]
                  if tr["dst"]["lw"] == "res12")
     steps = {"diluent": lc_of(dil["transfers"][0], dil["tips"], D + T),
@@ -108,8 +108,8 @@ def dye_run() -> tuple[M.Task, M.LiquidClass, dict]:
 
 def read_plate(path, task: M.Task | None = None, lc: M.LiquidClass | None = None, steps: dict | None = None,
                name: str = "") -> Observation:
-    """A measured plate CSV (either shape ingest.read_plate_csv reads) as an Observation. Defaults to the
-    owner's dye plate run as committed."""
+    """A measured plate CSV (either shape ingest.read_plate_csv reads) as an Observation. Defaults to my dye
+    plate run as committed. A partial file reads as a partial plate; fit() refuses one with too few wells."""
     from .ingest import read_plate_csv
     if task is None:
         task, lc, steps = dye_run()
@@ -154,6 +154,7 @@ class _Problem:
         self.y = [o.grid() for o in self.obs]
         self.sd = [well_sd(o, prior) for o in self.obs]
         self.mask = [np.isfinite(y) & np.isfinite(s) for y, s in zip(self.y, self.sd)]
+        self.w_gain = 1.0       # the reader gain the noise weights use: fit() sets it, and holds it while solving
 
     def theta(self, u) -> tuple[M.Theta, float]:
         k = len(self.names)
@@ -174,7 +175,7 @@ class _Problem:
         for o, yy, sd, m in zip(self.obs, ys, self.sd, self.mask):
             f = predict(o, th, gain)
             mm = m & np.isfinite(f)
-            out.append(((yy - f) / sd)[mm])
+            out.append(((yy - f) / (self.w_gain * sd))[mm])
         k = len(self.names)
         out.append((u[:k] - self.mu) / self.sd0)
         if self.fit_gain:
@@ -217,6 +218,15 @@ def fit(observations, prior: M.Theta | None = None, names=None, n_boot: int = 30
     reader_gain and noise_scale, and a label (SIMULATED when the plates are simulated, else the fit of
     MEASURED plates on an ASSUMED structure)."""
     observations = list(observations)
+    if not observations:
+        raise ValueError("not enough data: no plates to fit")
+    th0 = prior if prior is not None else M.Theta.prior()
+    for o in observations:      # a file in a layout the reader does not know reads as an empty plate: never fit one
+        n, want = int(np.isfinite(o.grid()).sum()), int(np.isfinite(predict(o, th0)).sum())
+        if n < max(8, want / 2):
+            raise ValueError(f"not enough data: {o.name} has {n} of its {want} wells with a number; the reader reads "
+                             "a plate grid (rows A-H, columns 1-12) or Well,Value rows")
+    observations = list(observations)
     prior = prior or M.Theta.prior()
     ratio = identifiability(observations, prior, LOCATION, fit_gain)
     if names is None:
@@ -224,9 +234,17 @@ def fit(observations, prior: M.Theta | None = None, names=None, n_boot: int = 30
     names = list(names)
     pb = _Problem(observations, prior, names, fit_gain)
     u_hat = _solve(pb, pb.x0()) if names or fit_gain else pb.x0()
+    if fit_gain:
+        # The noise is read through the reader's gain too, so the weights use the fitted gain. It is held fixed
+        # while solving: a weight that moved with the gain would pull the fit toward a larger gain.
+        pb.w_gain = pb.theta(u_hat)[1]
+        u_hat = _solve(pb, u_hat)
+        pb.w_gain = pb.theta(u_hat)[1]
     th_hat, gain_hat = pb.theta(u_hat)
     # noise: one scale on every noise term, by moment matching of the weighted residuals
     k_data = sum(int(m.sum()) for m in pb.mask)
+    if k_data - len(u_hat) < 30:
+        raise ValueError(f"not enough data: {k_data} usable wells for {len(u_hat)} fitted values")
     r = pb.residuals(u_hat)[:k_data]
     dof = max(k_data - len(u_hat), 1)
     noise_scale = math.sqrt(float(np.sum(r ** 2)) / dof)
@@ -285,7 +303,7 @@ def fit(observations, prior: M.Theta | None = None, names=None, n_boot: int = 30
 
 
 def fit_dye_plate(path, n_boot: int = 30) -> tuple[M.Theta, dict]:
-    """The first real plate: the owner's dye plate CSV, fitted with the parameters it identifies."""
+    """The first real plate: my dye plate CSV, fitted with the parameters it identifies."""
     return fit([read_plate(path)], n_boot=n_boot)
 
 

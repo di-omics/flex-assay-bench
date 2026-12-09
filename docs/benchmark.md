@@ -167,7 +167,7 @@ cv_pct, signal_rel, seconds); a dimension passes when the 95 percent upper bound
 | baseline (SIMULATED BANK) | draws | summary | level 2c |
 |---|---|---|---|
 | no revision (the prior) | 0 | 0.547 | not within tolerance |
-| least squares, random draws | 12 | 0.618 | not within tolerance |
+| least squares, random draws | 12 | 0.637 | not within tolerance |
 | least squares, active draws (D-optimal at the prior) | 12 | 0.647 | not within tolerance |
 | oracle (the hidden truth) | 0 | 0.881 | not within tolerance |
 
@@ -188,7 +188,7 @@ python -m flexbench.offline_track run --agent mine="python my_reviser.py"
 
 - the 2 arms: the trained residual policy (`lhpolicy_trained.json`, pinned by sha256; its first-plate class, inside
   the action envelope) and the expert class (`lhmodel.EXPERT`), each with its protocol and sha256;
-- the tasks: a uniform dye fill (100 uL, every well) and the owner's dye plate (an 11-point 2-fold dilution in 8
+- the tasks: a uniform dye fill (100 uL, every well) and my dye plate (an 11-point 2-fold dilution in 8
   replicate rows, 100 uL per well, column 12 water only);
 - the baseline pinned before the round: the expert's predicted bounded score per task (SIMULATED, 0.700 and 0.503),
   so the headroom is 30 and 50 percent; a task with less than 20 percent headroom is not used;
@@ -260,7 +260,7 @@ Dimensions and units, fixed before any run (`flexbench.gap.DIMS`):
 
 Real runs needed:
 
-- Session 1: the first dyed-water run, the owner's dye plate (an 11-point 2-fold dilution in 8 replicate rows with a
+- Session 1: the first dyed-water run, my dye plate (an 11-point 2-fold dilution in 8 replicate rows with a
   water column, 100 uL per well), as committed in `protocols/dye_96_p1000.py`.
 - Sessions 2 and 3, on other days: uniformity plates and dilution plates on a fixed grid of settings
   (`gap.runs_needed()`: the expert uniform fill twice, a higher dispense held out, a weighed water fill, the dye plate
@@ -283,7 +283,7 @@ python -m flexbench ingest --run-log RUN.json --plate plate1.csv       # the sim
 # 2. fit the twin on it, and the gap with 1 session
 python - <<'PY'
 from flexbench import calibrate as C, gap as G
-obs = C.read_plate("plate1.csv")                     # the owner's dye plate as committed
+obs = C.read_plate("plate1.csv")                     # my dye plate as committed
 theta, intervals = C.fit([obs], n_boot=200)
 print(theta.to_dict(), intervals)
 # gap.compute with 1 session reports "not enough data" (it needs 20 runs over 3 sessions)

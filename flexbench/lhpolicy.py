@@ -1,15 +1,17 @@
 """Residual liquid-class policy, its baselines, training and evaluation. SIMULATED; model ASSUMED.
 
 ResidualPolicy maps what it sees (task features and the previous plate's reading) linearly to a residual
-on the owner's expert liquid class; envelope.guard clamps whatever it proposes. It is trained with the
+on my expert liquid class; envelope.guard clamps whatever it proposes. It is trained with the
 cross-entropy method (numpy) over episodes of lhenv.LiquidHandlingEnv: instruments and liquids drawn from
 the twin's priors (domain randomisation), dev tasks only.
 
-Baselines: expert() = the owner's doctrine (lhmodel.EXPERT); naive() = the maker's liquid-class defaults
-without the owner's doctrine (lhmodel.maker_default, guarded like everything else); oracle(theta) = the
+Baselines: expert() = my doctrine as written (lhmodel.EXPERT: the maker's flows, push-out 10 percent with no
+cap); committed() = the settings the committed assay protocols use (flows from labware.FLOW, push-out capped
+at 5 uL and none where the tip ends in the liquid); naive() = the maker's liquid-class defaults
+(lhmodel.maker_default, guarded like everything else); oracle(theta) = the
 best settings a search finds when the true parameters are known (an upper reference, not a policy anyone
-can run). evaluate() reports paired differences against the expert on the same episodes (same instrument,
-liquid and plate noise) with a 95 percent t interval.
+can run). evaluate() reports paired differences against the expert and against committed() on the same
+episodes (same instrument, liquid and plate noise) with a 95 percent t interval.
 
 CLI (writes under out/lhpolicy/ unless told otherwise; nothing here talks to a robot):
   python -m flexbench.lhpolicy train    train on dev tasks and save the policy JSON
@@ -119,12 +121,32 @@ class _Fixed:
 
 
 def expert() -> _Fixed:
-    """The owner's expert liquid class, every plate."""
+    """My expert liquid class, every plate."""
     return _Fixed("expert", M.EXPERT)
 
 
+def _committed_class(task: M.Task) -> M.LiquidClass:
+    """The settings the committed assay protocols use, on the expert's heights: labware.FLOW flows for water-like
+    liquids, design._push_out (10 percent, 0.5 to 5 uL) where the dispense ends above the liquid, and no push-out
+    where the tip ends in it (the carries of a dilution)."""
+    from . import design, labware
+    e = M.EXPERT(task)
+    v = M.main_volume(task)
+    liq = M.LIQUIDS[task.liquid]
+    tip = M.tip_for(task, e)
+    if liq["water_like"] and liq["maker"] is not None and tip in labware.FLOW:
+        e = e.replace(asp_flow_ul_s=labware.FLOW[tip]["aspirate"], disp_flow_ul_s=labware.FLOW[tip]["dispense"])
+    return e.replace(blowout_frac=0.0 if task.kind == "dilution" else round(design._push_out(v) / v, 4))
+
+
+def committed() -> _Fixed:
+    """The settings the committed assay protocols use (_committed_class): the baseline a trained policy has to
+    beat, since the plain doctrine (expert()) leaves out the push-out cap and the slower flows."""
+    return _Fixed("committed", _committed_class)
+
+
 def naive() -> _Fixed:
-    """The maker's liquid-class defaults without the owner's doctrine (guarded like any other action)."""
+    """The maker's liquid-class defaults without my doctrine (guarded like any other action)."""
     return _Fixed("naive", M.maker_default)
 
 
@@ -249,7 +271,8 @@ def _interval(d: np.ndarray) -> dict:
 
 def compare(env: E.LiquidHandlingEnv, policies: dict, seeds, tasks=None) -> dict:
     """Run every policy on the same episodes (each task x each seed) and report mean returns and paired
-    differences against the expert with 95 percent t intervals, overall and per task. SIMULATED."""
+    differences against the expert with 95 percent t intervals, overall and per task, and against the settings
+    the committed protocols use (committed()), overall. SIMULATED."""
     tasks = tuple(tasks or env.tasks)
     eps = [(t, int(s)) for t in tasks for s in seeds]
     ret = {"expert": np.array([env.run_episode(expert(), s, t)["return"] for t, s in eps])}
@@ -260,6 +283,8 @@ def compare(env: E.LiquidHandlingEnv, policies: dict, seeds, tasks=None) -> dict
         rows = [env.run_episode(pol, s, t) for t, s in eps]
         ret[name] = np.array([r["return"] for r in rows])
         extra[name] = rows
+    if "committed" not in ret:
+        ret["committed"] = np.array([env.run_episode(committed(), s, t)["return"] for t, s in eps])
     out = {"label": LABEL, "model": M.MODEL_STATUS, "status": E.STATUS, "n_episodes": len(eps),
            "plates_per_episode": env.plates_per_episode, "tasks": [t.label() for t in tasks], "seeds": list(seeds),
            "policies": {}}
@@ -270,7 +295,7 @@ def compare(env: E.LiquidHandlingEnv, policies: dict, seeds, tasks=None) -> dict
             idx = [i for i, (tt, _) in enumerate(eps) if tt == t]
             per[t.label()] = {"mean_return": round(float(r[idx].mean()), 5), "diff_vs_expert": _interval(d[idx])}
         out["policies"][name] = {"mean_return": round(float(r.mean()), 5), "diff_vs_expert": _interval(d),
-                                 "per_task": per}
+                                 "diff_vs_committed": _interval(r - ret["committed"]), "per_task": per}
         if name in extra:
             viol = sum(len(i["violations"]) > 0 for row in extra[name] for i in row["infos"])
             out["policies"][name]["plates_clamped_by_guard"] = int(viol)
@@ -283,7 +308,8 @@ def evaluate(env: E.LiquidHandlingEnv, policy, seeds, tasks=None) -> dict:
     p = res["policies"]["policy"]
     return {"label": LABEL, "model": M.MODEL_STATUS, "n_episodes": res["n_episodes"],
             "mean_return": p["mean_return"], "expert_mean_return": res["policies"]["expert"]["mean_return"],
-            "diff_vs_expert": p["diff_vs_expert"], "per_task": p["per_task"]}
+            "diff_vs_expert": p["diff_vs_expert"], "committed_mean_return": res["policies"]["committed"]["mean_return"],
+            "diff_vs_committed": p["diff_vs_committed"], "per_task": p["per_task"]}
 
 
 # ------------------------------------------------------------------ the next real round
@@ -329,7 +355,7 @@ def measured_summary(task: M.Task, values: dict) -> dict:
 
 def propose(policy, tasks, out_dir, measured: dict | None = None, protocols: bool = False) -> dict:
     """The next real round: for each task, the expert's settings and the policy's settings (guarded), with
-    the envelope's limits and the twin's SIMULATED prediction for each, as JSON and CSV sheets for the owner
+    the envelope's limits and the twin's SIMULATED prediction for each, as JSON and CSV sheets for me
     to run with water or dye. Optionally writes the protocols (checked with opentrons_simulate, locally).
     Never sends anything to a robot."""
     out_dir = pathlib.Path(out_dir)
@@ -388,7 +414,7 @@ def main(argv=None) -> int:
     tr = sub.add_parser("train", help="train the residual policy on dev tasks (SIMULATED)")
     tr.add_argument("--iterations", type=int, default=30)
     tr.add_argument("--population", type=int, default=32)
-    tr.add_argument("--batch", type=int, default=10)
+    tr.add_argument("--batch", type=int, default=12)      # the committed policy was trained with 12
     tr.add_argument("--seed", type=int, default=0)
     tr.add_argument("--out", default=str(OUT / "policy.json"))
     ev = sub.add_parser("eval", help="hidden tasks: expert vs naive vs policy vs oracle (SIMULATED)")
@@ -399,7 +425,7 @@ def main(argv=None) -> int:
     pr = sub.add_parser("propose", help="write the next real round as a sheet of settings inside the envelope")
     pr.add_argument("--policy", default=str(TRAINED_PATH))
     pr.add_argument("--task", choices=["dye", "hidden"], default="dye",
-                    help="dye: the owner's dye plate; hidden: every hidden task")
+                    help="dye: my dye plate; hidden: every hidden task")
     pr.add_argument("--measured", default=None, help="CSV of the last real plate of the dye task (ingest format)")
     pr.add_argument("--protocols", action="store_true", help="also write the protocols (opentrons_simulate, local)")
     pr.add_argument("--out", default=str(OUT / "proposal"))
@@ -426,7 +452,10 @@ def main(argv=None) -> int:
         for name, p in res["policies"].items():
             d = p["diff_vs_expert"]
             ci = f"[{d['lo']:+.4f}, {d['hi']:+.4f}]" if d["lo"] is not None else ""
-            _print(f"  {name:7s} mean reward {p['mean_return']:.4f}  vs expert {d['mean']:+.4f} {ci}")
+            c = p["diff_vs_committed"]
+            cc = f"[{c['lo']:+.4f}, {c['hi']:+.4f}]" if c["lo"] is not None else ""
+            _print(f"  {name:9s} mean reward {p['mean_return']:.4f}  vs expert {d['mean']:+.4f} {ci}  "
+                   f"vs committed {c['mean']:+.4f} {cc}")
         _print(f"wrote {out}")
         return 0
     if a.cmd == "propose":

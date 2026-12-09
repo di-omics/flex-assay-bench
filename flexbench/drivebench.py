@@ -701,7 +701,7 @@ _TASK_SCHEMA = {"type": "object",
                 "required": ["kind", "liquid", "volume_ul"]}
 _LC_SCHEMA = {"description": "the liquid class: an object with every field of flexbench.lhmodel.FIELDS ("
                              + ", ".join(M.FIELDS) + "; heights in mm above the well bottom, flows in uL/s, blowout "
-                             "as a fraction of the stroke), or a preset: expert (the owner's doctrine) or "
+                             "as a fraction of the stroke), or a preset: expert (the doctrine of lhmodel.EXPERT) or "
                              "maker_default"}
 HARNESS_TOOLS = [
     ("task_card", "Harness. The task: the request, the requested outcome, the budget and the reason codes a final "
@@ -712,7 +712,7 @@ HARNESS_TOOLS = [
                    "following its header.", {}, []),
     ("protocol_render", "Offline. Writes a liquid-class protocol (flexbench.lhproto, apiLevel 2.20, 8-channel 1000 "
                         "uL) for a plate task into this session's protocol folder: its file name, sha256, deck, tip "
-                        "columns and the reservoir loads it needs. A class outside the owner's action envelope is "
+                        "columns and the reservoir loads it needs. A class outside the action envelope is "
                         "refused.",
      {"task": _TASK_SCHEMA, "liquid_class": _LC_SCHEMA,
       "slots": {"type": "object", "description": "where the plate and the reservoir go (default B2 and D2)",
@@ -1036,7 +1036,7 @@ class DriveToolbox(Toolbox):
         lc = lc_from(t, liquid_class)
         viol = lhproto.guard_all(t, lc)
         if viol:
-            raise ToolError("outside_envelope", "the class is outside the owner's action envelope", {"violations": viol})
+            raise ToolError("outside_envelope", "the class is outside the action envelope", {"violations": viol})
         th = M.Theta.prior()
         with np.errstate(all="ignore"):
             mean = M.score(t, M.run_plate(t, lc, th, seed=0, noise=False))

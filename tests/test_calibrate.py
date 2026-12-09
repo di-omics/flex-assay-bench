@@ -79,7 +79,7 @@ def test_parameter_recovery_fast():
     kd = iv["parameters"]["k_disp"]
     assert kd["fitted"] and kd["lo"] <= 2.0 <= kd["hi"]
     assert abs(iv["reader_gain"]["estimate"] - 1.7) < 0.1
-    assert 0.5 < iv["noise_scale"] < 2.0
+    assert 0.7 < iv["noise_scale"] < 1.4            # in the twin's units: the reader's gain is not counted twice
     assert iv["parameters"]["mix_eff"]["fitted"] is False
 
 
@@ -93,3 +93,27 @@ def test_parameter_recovery_with_bootstrap_intervals():
     kd = iv["parameters"]["k_disp"]
     assert kd["lo"] <= kd["estimate"] <= kd["hi"]
     assert abs(kd["estimate"] - 2.0) < 0.8
+
+
+def test_noise_scale_does_not_carry_the_reader_gain():
+    """Read at a gain of 3, the plates give back the noise the twin was drawn with and a k_disp interval that
+    holds the truth."""
+    plates = [C.simulate_observation(o.task, o.lc, truth(), 700 + i, o.steps, gain=3.0)
+              for i, o in enumerate(designed_plates(truth()))]
+    names = [f"channel_bias[{i}]" for i in range(8)] + ["k_disp"]
+    th, iv = C.fit(plates, names=names, n_boot=0)
+    assert abs(iv["reader_gain"]["estimate"] - 3.0) < 0.2
+    assert 0.7 < iv["noise_scale"] < 1.4
+    kd = iv["parameters"]["k_disp"]
+    assert kd["lo"] <= 2.0 <= kd["hi"]
+
+
+def test_fit_refuses_a_plate_it_cannot_read(tmp_path):
+    """A reader file in a layout the reader does not know reads as an empty or partial plate; the fit refuses it
+    instead of returning a twin with no noise."""
+    with pytest.raises(ValueError, match="not enough data"):
+        C.fit([])
+    part = tmp_path / "part.csv"
+    part.write_text("Well,Value\n" + "".join(f"A{c},0.5\n" for c in range(1, 11)))
+    with pytest.raises(ValueError, match="has 10 of its 96 wells with a number"):
+        C.fit([C.read_plate(part)], n_boot=0)

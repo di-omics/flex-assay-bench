@@ -3,9 +3,9 @@
 By Di Hu.
 
 A round compares 2 frozen liquid-class controllers on the real robot: the trained policy (flexbench.lhpolicy, the file
-lhpolicy_trained.json, pinned by its sha256) and the owner's expert class (lhmodel.EXPERT), on the same tasks, in
+lhpolicy_trained.json, pinned by its sha256) and my expert class (lhmodel.EXPERT), on the same tasks, in
 pairs. Everything is fixed before the first plate and written on the round sheet:
-- the tasks: a uniform dye fill (100 uL, all 96 wells) and the owner's dye plate (an 11-point 2-fold dilution in 8
+- the tasks: a uniform dye fill (100 uL, all 96 wells) and my dye plate (an 11-point 2-fold dilution in 8
   replicate rows, 100 uL per well, column 12 diluent only);
 - the liquid classes of both arms (the policy's first-plate class: it sees no earlier plate of the round), each
   inside the action envelope, and their protocols (flexbench.lhproto) with sha256;
@@ -145,7 +145,7 @@ def sheet(out=OUT, policy_path=P.TRAINED_PATH) -> dict:
                      f"no round: no task leaves {HEADROOM} headroom for the expert baseline",
            "compare": {"policy": {"file": _rel(policy_path), "sha256": _sha(pol_bytes), "kind": "ResidualPolicy, "
                                   "first-plate class (no earlier plate of the round seen)"},
-                       "expert": {"what": "flexbench.lhmodel.EXPERT, the owner's liquid-class doctrine",
+                       "expert": {"what": "flexbench.lhmodel.EXPERT, my liquid-class doctrine",
                                   "sha256": _sha(pathlib.Path(M.__file__).read_bytes())}},
            "tasks": plan, "use": use, "protocols": protocols,
            "baseline_pinned_before_round": {"label": SIM, "rule": f"headroom = 1 - the expert's predicted bounded "

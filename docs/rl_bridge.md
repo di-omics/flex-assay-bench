@@ -29,10 +29,14 @@ From the maker, not assumed (opentrons_shared_data 10.1.0):
   version 3) for this pipette and Flex filter tips;
 - the pipette's default flow per tip and its push-out travel (79.52 uL).
 
-From the owner: the expert class (`lhmodel.EXPERT`). Aspirate 1.0 mm above the bottom; dispense low but
+My doctrine as written: the expert class (`lhmodel.EXPERT`). Aspirate 1.0 mm above the bottom; dispense low but
 above the liquid (0.8 mm over the surface) where a tip goes back to a shared trough; dilution carries in
 the liquid, halfway down plus 0.5 mm, as the dye plan does; push-out 10 percent of the stroke; no dwell
 for water-like liquids; the maker's flows; 5 mixes at 60 percent of the well for dilutions.
+
+The settings the committed assay protocols use (`lhpolicy.committed()`) differ from that in 2 ways: the
+push-out is capped at 5 uL and left out where the tip ends in the liquid, and water-like liquids move at the
+slower flows of `labware.FLOW`. That is the baseline a trained policy has to beat.
 
 ASSUMED, to be fitted: every coefficient of the physics. Per stroke and channel the twin models
 under-aspiration when the tip is near or above the remaining liquid, occlusion near the bottom, flow and
@@ -56,11 +60,11 @@ commented.
 
 ## The envelope
 
-`envelope.json` holds the limits per plate type with a reason and a source for each field. The owner's:
+`envelope.json` holds the limits per plate type with a reason and a source for each field. Mine:
 aspirate height never below 0.8 mm on flat plates and the tip always 0.5 mm under the liquid that stays
 in the well; push-out at most 20 percent; delays at most 2 s; at most 5 mix cycles. The maker's: the
 plunger's 79.52 uL push-out travel and the default flow per tip. The rest are marked draft and wait for
-the owner's word: flows at least 10 uL/s, dispense heights within the well less 2 mm, pre-wet at most 3
+my word: flows at least 10 uL/s, dispense heights within the well less 2 mm, pre-wet at most 3
 cycles, air gap at most 20 uL, mix 20 to 80 percent of the well, at least 2 mixes in a dilution, and
 the deep-well floor of 1.0 mm. Every action of the policy passes through `guard`; `lhproto.render`
 refuses a class the guard would change, so a protocol file always lies inside the envelope.
@@ -79,16 +83,22 @@ and the paired difference from the expert with its 95 percent t interval:
 
 | Settings | Mean reward | Difference from expert [95% interval] |
 |---|---|---|
-| expert (owner's doctrine) | 0.498 | 0 |
+| expert (my doctrine as written: the maker's flows, push-out 10 percent with no cap) | 0.498 | 0 |
 | naive (maker's defaults, guarded) | 0.359 | -0.139 [-0.195, -0.083] |
+| committed (the settings the assay protocols use) | 0.580 | +0.082 [+0.058, +0.106] |
 | policy (trained residual) | 0.581 | +0.083 [+0.056, +0.110] |
 | oracle (true parameters known) | 0.604 | +0.106 [+0.076, +0.137] |
+
+The policy against the committed settings: +0.001 [-0.014, +0.016]. In the twin, the trained residual does
+as well as the settings the protocols already use, and no better. Most of its gain over the expert comes
+from the push-out cap and the slower flows the expert leaves out. It beats the committed settings on 1
+hidden task, the viscous dilution (0.356 against 0.286), where the committed rule keeps the maker's flows.
 
 Per hidden task (difference from the expert):
 
 | Hidden task | Expert | Policy | Oracle |
 |---|---|---|---|
-| owner dye plate: 11-point 2-fold, 100 uL | 0.473 | +0.046 [+0.004, +0.089] | +0.067 [+0.026, +0.107] |
+| dye plate: 11-point 2-fold, 100 uL | 0.473 | +0.046 [+0.004, +0.089] | +0.067 [+0.026, +0.107] |
 | uniform dye 100 uL, 96-well | 0.626 | +0.043 [-0.003, +0.089] | +0.055 [+0.011, +0.100] |
 | uniform DMSO 30 uL, 96-well | 0.474 | +0.108 [+0.026, +0.191] | +0.139 [+0.066, +0.213] |
 | uniform cells 100 uL, 96-well | 0.664 | -0.012 [-0.013, -0.010] | +0.023 [+0.011, +0.035] |
@@ -102,8 +112,8 @@ makes bubbles in the twin) but more for DMSO, the aspirate height down to the 0.
 0.2 to 1.6 mm higher, short delays (0.1 to 1 s), 1 pre-wet cycle for some tasks, an 8 uL air gap for DMSO
 (drips), and 3 mixes instead of 5 in the water-like dilutions. In 214 of its 224 hidden plates the guard clamped at least one setting (most often the
 aspirate height at its floor and the dispense flow at the maker's maximum): the policy leans on the
-owner's limits, which says the twin would reward going further than the owner allows. On cells it is
-slightly worse than the expert. Reproduce: `python -m flexbench.lhpolicy eval` (112 s).
+limits I set, which says the twin would reward going further than I allow. On cells it is slightly worse
+than the expert. Reproduce: `python -m flexbench.lhpolicy eval`.
 
 ## What this does not show
 
@@ -121,7 +131,7 @@ slightly worse than the expert. Reproduce: `python -m flexbench.lhpolicy eval` (
 
 ## What the first real plates will change
 
-- The owner's dye plate (11-point 2-fold dilution in 8 replicate rows with a water column, run as
+- My dye plate (11-point 2-fold dilution in 8 replicate rows with a water column, run as
   committed in `protocols/dye_96_p1000.py`; `calibrate.dye_run()` describes those settings to the twin)
   can be fitted the moment its CSV exists: `calibrate.fit_dye_plate(path)`. In simulation that one plate
   pins down the reader's gain and the overall noise scale and says something about mixing, but little
@@ -146,12 +156,12 @@ slightly worse than the expert. Reproduce: `python -m flexbench.lhpolicy eval` (
 ## Commands
 
 ```
-python -m flexbench.lhpolicy train --out flexbench/lhpolicy_trained.json
-python -m flexbench.lhpolicy eval                 # hidden tasks: expert, naive, policy, oracle
+python -m flexbench.lhpolicy train                 # retrain with the committed settings: out/lhpolicy/policy.json
+python -m flexbench.lhpolicy eval                 # hidden tasks: expert, naive, committed, policy, oracle
 python -m flexbench.lhpolicy propose --protocols  # next real round: settings sheet and protocols
 python -m flexbench.lhpolicy propose --measured plate.csv   # adapt to the last real dye plate
 ```
 
 `propose` writes `proposal.json` and `proposal.csv` under `out/lhpolicy/proposal/`: for each plate the
 expert's and the policy's settings, the envelope limits for each field and the twin's SIMULATED
-prediction. The owner runs them with water or dye; nothing is sent to a robot.
+prediction. I run them with water or dye; nothing is sent to a robot.

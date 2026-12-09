@@ -3,14 +3,14 @@
 By Di Hu.
 
 Everything here is a SIMULATED BANK: plates drawn from the twin (flexbench.lhmodel) under hidden true instrument
-parameters, never from a robot. It is the dress rehearsal of the real track, where the bank is the owner's real
+parameters, never from a robot. It is the dress rehearsal of the real track, where the bank is my real
 plates (flexbench.calibrate.read_plate) and the scoring is the same.
 
 The bank. Hidden true parameters (TRUTH_SEED, one draw from the twin's priors). 3 sessions a week apart (days 1, 8
 and 15), each with its own small drift: reader gain about 3 percent, flow and evaporation drift, robot timing about
 2 percent; and the robot's own pace against the twin's timing model (TIME_SCALE). A fixed grid of conditions: 4
 plate tasks x 6 liquid-class settings (expert, dispense 3 mm higher, half the flows, no blowout, aspirate at 2.5 mm,
-the maker's defaults; each clamped into the owner's action envelope). Every condition has REPEATS runs in every
+the maker's defaults; each clamped into my action envelope). Every condition has REPEATS runs in every
 session. The other 4 settings of every task are drawable; the 2 height settings of every task are held out and only
 scored.
 
@@ -70,7 +70,7 @@ K_PRED = 16
 TIME_SCALE = 1.06           # the robot runs this much slower than the twin's timing model (hidden)
 HELD_OUT = ("dispense_high", "aspirate_high")
 BASELINES = ("no_revision", "ls_random", "ls_active", "oracle")
-DIMS = G.DEFAULT_DIMS
+DIMS = ("volume_ul", "cv_pct", "signal_rel", "seconds")    # this track scores the plate dimensions only
 
 
 def _iso_now() -> str:

@@ -1,18 +1,18 @@
 """Liquid-handling environment for learning liquid classes in the twin. SIMULATED; model ASSUMED.
 
 An episode is one instrument and liquid (a Theta drawn from the priors) and one task, run for
-plates_per_episode plates. Each step the policy proposes a residual on top of the owner's expert liquid
+plates_per_episode plates. Each step the policy proposes a residual on top of my expert liquid
 class (lhmodel.EXPERT) in normalised units; the residual becomes a liquid class, envelope.guard clamps it
-into the owner's limits (plain code, never learned), the twin runs the plate, and the reward is
+into my limits (plain code, never learned), the twin runs the plate, and the reward is
 lhmodel.score's reward in [0, 1]. The next observation carries what a person sees on the plate reader:
 per-column and per-channel mean errors and the CV.
 
-Level 3 in PROMPT.md asks for an environment whose dynamics come from a twin within tolerance (level 2c).
+Level 3 is an environment whose dynamics come from a twin within tolerance (level 2c).
 This one is built; its twin is not yet within tolerance (no real plate has been fitted), so every number
 it produces is SIMULATED on an ASSUMED model.
 
 Task sets: DEV_TASKS for training and HIDDEN_TASKS for evaluation only (never used in training), each with
-fixed episode seeds (DEV_SEEDS, HIDDEN_SEEDS). HIDDEN_TASKS[0] is the owner's dye plate: 11-point
+fixed episode seeds (DEV_SEEDS, HIDDEN_SEEDS). HIDDEN_TASKS[0] is my dye plate: 11-point
 2-fold dilution in 8 replicate rows with a water column, 100 uL per well.
 """
 from __future__ import annotations
@@ -57,7 +57,7 @@ DEV_TASKS = (
     M.Task("dilution", "dmso", 400.0, "deep96", fold=2.0, points=11),
 )
 HIDDEN_TASKS = (
-    M.Task("dilution", "dye", 100.0, "plate96", fold=2.0, points=11, name="owner dye plate: 11-point 2-fold, 100 uL"),
+    M.Task("dilution", "dye", 100.0, "plate96", fold=2.0, points=11, name="dye plate: 11-point 2-fold, 100 uL"),
     M.Task("uniform", "dye", 100.0, "plate96"),
     M.Task("uniform", "dmso", 30.0, "plate96"),
     M.Task("uniform", "cells", 100.0, "plate96"),

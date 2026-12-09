@@ -1,4 +1,4 @@
-"""Action envelope: fixed owner limits, applied by plain code to every liquid class."""
+"""Action envelope: fixed limits, applied by plain code to every liquid class."""
 from __future__ import annotations
 
 import json

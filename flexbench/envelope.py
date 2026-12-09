@@ -3,7 +3,7 @@
 guard(lc, task) clamps a proposed liquid class into flexbench/envelope.json's limits for the task's plate
 and returns it with the list of what it changed and why. Every liquid class a policy proposes passes
 through guard before the twin scores it (lhenv) and before a protocol is written (lhproto refuses a class
-the guard would change). Limits marked source=draft in the JSON wait for the owner's confirmation.
+the guard would change). Limits marked source=draft in the JSON wait for my confirmation.
 
 Static limits come from the JSON per plate. Dynamic limits depend on the task:
 - aspirate height: at most the liquid left in a plate well after its aspirate less the liquid margin

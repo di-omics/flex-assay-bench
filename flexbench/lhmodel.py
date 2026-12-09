@@ -17,7 +17,7 @@ Sources that are not assumptions:
   opentrons_shared_data 10.1.0;
 - the pipette's default flow per tip (the maker's maximum here) and its push-out travel
   (blowout minus bottom plunger position times the shaft uL/mm) from the pipette definitions;
-- the owner's doctrine (Di Hu): aspirate 1.0 mm above the bottom on flat plates, dispense low but
+- my doctrine: aspirate 1.0 mm above the bottom on flat plates, dispense low but
   above the liquid where a tip goes back to a shared reagent, about 10 percent blowout, no dwell
   for water-like liquids (flexbench/design.py: ASP_Z, ABOVE_LIQUID_MM, _push_out).
 
@@ -202,7 +202,7 @@ def by_volume(pairs, volume: float) -> float:
 # mu cP, sigma mN/m, rho g/mL at 20-25 C. Factors scale the film, drop, drip and carryover terms
 # relative to water; persist is the share of pushed-in air that stays as bubbles; strat scales how
 # strongly an unmixed carry layers at the bottom. maker = the maker's class for flows (None: the
-# owner's cells preset in labware.FLOW, since the maker ships no cell class).
+# my cells preset in labware.FLOW, since the maker ships no cell class).
 LIQUIDS = {
     "water": dict(mu=1.0, sigma=72.0, rho=1.00, maker="water", water_like=True, ext=1.0, film=1.0, drop=1.0,
                   drip=0.05, persist=0.3, strat=1.0, settles=False, diluent="water"),
@@ -222,7 +222,7 @@ G_OCC = 0.5          # mm: an orifice closer than this to the bottom is partly o
 K_OCC = 0.03         # fraction lost at full occlusion and the maker's maximum flow
 CV_OCC = 0.02        # extra CV at full occlusion
 S_MARGIN = 0.2       # mm: suction pulls the surface this far below the orifice before air enters
-LIQUID_MARGIN_MM = 0.5  # owner: the tip stays this far under the liquid left after an aspirate (envelope.json)
+LIQUID_MARGIN_MM = 0.5  # my rule: the tip stays this far under the liquid left after an aspirate (envelope.json)
 D0 = 0.5             # mm: decay length of the near-surface loss
 K_LAG = 0.01         # viscous lag fraction per cP at the maximum flow with no settling time
 T_RETRACT = 0.15     # s: the tip takes this long to leave the liquid, which lets the column settle
@@ -301,7 +301,7 @@ KINDS = ("uniform", "dilution")
 class Task:
     """A plate the robot makes. uniform: volume_ul of the liquid (with its tracer) into every well of
     `cols` columns, onto base_ul of diluent the robot puts in first. dilution: an in-plate serial
-    dilution like the owner's dye plan: columns 1..points end at volume_ul each, column `points` is the
+    dilution like my dye plan: columns 1..points end at volume_ul each, column `points` is the
     top (top_fraction of the stock), each step `fold`; column 12 is a diluent-only blank. Replicate rows
     are the 8 channels of the head, one row each."""
     kind: str = "uniform"
@@ -574,15 +574,15 @@ def _maker_flows(task: Task, tip: str, liquid: str | None = None) -> tuple[float
 
 
 def EXPERT(task: Task) -> LiquidClass:
-    """The owner's expert liquid class: the doctrine on top of the maker's flow rates.
+    """My expert liquid class: the doctrine on top of the maker's flow rates.
     - aspirate 1.0 mm above the bottom (design.ASP_Z);
     - uniform fill (one tip set going back to the shared trough): dispense low but above the liquid,
       ABOVE_LIQUID_MM (0.8 mm) over the post-dispense surface; dilution carries (fresh tips each step):
-      in the liquid, halfway down plus 0.5 mm, as the owner's dye plan does (design.build, in_liquid);
+      in the liquid, halfway down plus 0.5 mm, as my dye plan does (design.build, in_liquid);
     - blowout about 10 percent (push-out 10% of the stroke, design._push_out's rule without its 5 uL cap);
     - no dwell for water-like liquids; the maker's aspirate delay for the viscous one;
     - flows: the maker's class for the liquid, tip and volume (water, or glycerol_50 for the viscous
-      liquid); cells use the owner's cells preset (labware.FLOW["cells"]), the maker has no cell class;
+      liquid); cells use my cells preset (labware.FLOW["cells"]), the maker has no cell class;
     - dilutions mix 5 cycles at 60% of the well, as the dye plan does; no pre-wet, touch tip or air gap."""
     task.validate()
     liq = LIQUIDS[task.liquid]
@@ -605,7 +605,7 @@ def EXPERT(task: Task) -> LiquidClass:
 
 
 def maker_default(task: Task) -> LiquidClass:
-    """The maker's defaults without the owner's doctrine: the maker's class positions (2 mm above the
+    """The maker's defaults without my doctrine: the maker's class positions (2 mm above the
     bottom for aspirate and dispense), flows, aspirate delay, push-out and air gap for this tip and volume.
     The maker's classes turn mixing off; a dilution cannot skip mixing, so this mixes 3 cycles at 25% of
     the well (a generic default, ASSUMED, not the maker's)."""
@@ -642,7 +642,7 @@ TROUGH_FILL_MAX = 0.9             # of a reservoir column's 15 mL
 
 
 def trough_dead_ul(asp_z: float) -> float:
-    """Dead volume a reservoir column needs at this aspirate height: the owner's 600 uL, or more when the
+    """Dead volume a reservoir column needs at this aspirate height: my 600 uL, or more when the
     height needs it to keep the liquid margin (plus the suction dip S_MARGIN)."""
     return max(DEAD_RES_UL, float(geometry("res12").volume(asp_z + LIQUID_MARGIN_MM + S_MARGIN)))
 
@@ -1045,7 +1045,7 @@ def _longest_run(mask) -> int:
 
 
 def score(task: Task, plate: PlateResult) -> dict:
-    """Plate metrics from the reading and the reward, bounded in [0, 1] (owner's words: a uniform plate
+    """Plate metrics from the reading and the reward, bounded in [0, 1] (in my words: a uniform plate
     scores on low CV and low bias; a serial dilution on covering the expected dose range with low
     variability across replicate rows; small costs for time and tips). SIMULATED."""
     est = estimates(task, plate.signal)

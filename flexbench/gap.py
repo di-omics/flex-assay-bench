@@ -1,4 +1,4 @@
-"""Sim-to-real gap of the liquid-handling twin (PROMPT.md item 5), fixed before any real run.
+"""Sim-to-real gap of the liquid-handling twin, fixed before any real run.
 
 Dimensions and units (DIMS) are fixed here, before the first plate:
 - volume_ul: mean delivered volume per well of a plate, uL (gravimetric, or dye calibrated against weighed
@@ -8,17 +8,19 @@ Dimensions and units (DIMS) are fixed here, before the first plate:
   for a dilution, the expert plate of the same session for a uniform fill), unitless;
 - seconds: robot time of the run, or per step as {step key: s}, s;
 - log2_error and replicate_cv_pct: for serial dilutions, per point (lists), log2 units and percent.
-DEFAULT_DIMS are the first 4. List and dict values compare element by element.
+DEFAULT_DIMS are all 6: a dimension with no data fails, so a twin never passes on what was not checked.
+List and dict values compare element by element.
 
 Tolerance: the spread of repeat real runs of the same condition across sessions (pooled standard
 deviation of the runs about their condition mean). Gap per dimension = the twin's error (root mean square
 over conditions of prediction minus the real mean) / that spread. A dimension passes when the one-sided
 95 percent upper bound of its gap (bootstrap over sessions) is at most 1. Fewer than MIN_RUNS real runs
 or fewer than MIN_SESSIONS sessions: not enough data, whatever the numbers say. agreement() checks the
-command state and errors step by step (same commands, same errors at the same step key).
+command state and errors step by step (same commands, same errors at the same step key). Level 2c needs
+every dimension and that agreement to pass.
 
 Nothing here runs anything: compute() takes the twin's predictions and the real runs as numbers, and
-runs_needed() names the plates to run (the owner runs them; the twin never talks to a robot).
+runs_needed() names the plates to run (I run them; the twin never talks to a robot).
 """
 from __future__ import annotations
 
@@ -34,7 +36,7 @@ DIMS = {
     "log2_error": {"unit": "log2 units", "what": "serial dilution: log2(measured / planned) per point, a list"},
     "replicate_cv_pct": {"unit": "percent", "what": "serial dilution: CV across replicate rows per point, a list"},
 }
-DEFAULT_DIMS = ("volume_ul", "cv_pct", "signal_rel", "seconds")
+DEFAULT_DIMS = tuple(DIMS)
 MIN_RUNS = 20
 MIN_SESSIONS = 3
 PASS_BOUND = 1.0
@@ -85,9 +87,11 @@ def _gap(pred: dict, runs: list[dict], dim: str):
 
 
 def compute(twin_predictions: dict, real_runs: list[dict], dims=DEFAULT_DIMS, n_boot: int = 2000,
-            seed: int = 0) -> dict:
+            seed: int = 0, step_agreement: dict | None = None) -> dict:
     """twin_predictions: {condition: {dim: value}} from the twin (made before the runs are seen);
-    real_runs: [{"condition", "session", "day", <dim>: value, ...}], one entry per real plate.
+    real_runs: [{"condition", "session", "day", <dim>: value, ...}], one entry per real plate;
+    step_agreement: agreement() of the same runs. Level 2c passes only when every dimension and the step
+    agreement pass; with the dimensions passing and no step agreement given, it is not decided.
     Returns the gap per dimension with its 95 percent upper bound, pass or fail, and the data status."""
     dims = tuple(dims)
     unknown = [d for d in dims if d not in DIMS]
@@ -124,8 +128,15 @@ def compute(twin_predictions: dict, real_runs: list[dict], dims=DEFAULT_DIMS, n_
                           if math.isfinite(upper) else None, "twin_rms_error": round(rms, 6),
                           "real_spread": round(spread, 6), "conditions": n_cond,
                           "pass": bool(enough and math.isfinite(upper) and upper <= PASS_BOUND)}
-    out["pass"] = bool(enough and all(v["pass"] for v in out["dims"].values()))
-    out["level_2c"] = "twin within tolerance" if out["pass"] else "twin not yet within tolerance"
+    out["dims_pass"] = bool(enough and all(v["pass"] for v in out["dims"].values()))
+    out["step_agreement"] = step_agreement
+    out["pass"] = bool(out["dims_pass"] and step_agreement is not None and step_agreement.get("pass"))
+    if out["pass"]:
+        out["level_2c"] = "twin within tolerance"
+    elif out["dims_pass"] and step_agreement is None:
+        out["level_2c"] = "not decided: the dimensions pass, but no step-by-step agreement was given"
+    else:
+        out["level_2c"] = "twin not yet within tolerance"
     return out
 
 
@@ -142,11 +153,11 @@ def runs_needed() -> dict:
          "purpose": "held out: dispense height effect"},
         {"condition": "U3", "task": "uniform water 50 uL plate96, weighed", "settings": "expert",
          "purpose": "absolute volume (gravimetric): the reading alone cannot give it"},
-        {"condition": "D1", "task": "owner dye plate: 11-point 2-fold dilution, 8 rows, water column",
+        {"condition": "D1", "task": "dye plate: 11-point 2-fold dilution, 8 rows, water column",
          "settings": "as committed (protocols/dye_96_p1000.py)", "purpose": "fit and repeat"},
-        {"condition": "D2", "task": "owner dye plate", "settings": "expert class (lhmodel.EXPERT)",
+        {"condition": "D2", "task": "dye plate", "settings": "expert class (lhmodel.EXPERT)",
          "purpose": "held out: in-liquid height and flows"},
-        {"condition": "D3", "task": "owner dye plate", "settings": "maker defaults guarded (lhpolicy.naive)",
+        {"condition": "D3", "task": "dye plate", "settings": "maker defaults guarded (lhpolicy.naive)",
          "purpose": "held out: far from the expert"},
     ]
     sessions = [{"session": f"S{i}", "day_rule": rule, "plates": plates} for i, rule in
