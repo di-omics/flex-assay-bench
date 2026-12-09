@@ -8,6 +8,10 @@
   python -m flexbench robot status   Flex HTTP API: status, runs, watch, pull (read-only); upload, start, pause, stop
   python -m flexbench twin           export the digital twin's data (twin/data/*.json)
   python -m flexbench engine-check   each protocol through the Opentrons engine vs what the twin replays
+  python -m flexbench mcp            agent tools over MCP on stdio (fake robot unless --allow-host)
+  python -m flexbench go issue       the operator's go token for 1 run of 1 protocol file on 1 robot
+  python -m flexbench drivebench     agent benchmark: agents drive the Flex (also offline-track, rounds, report)
+  python -m flexbench lhpolicy       liquid-handling RL policy: train, eval, propose (SIMULATED)
 
 Modules with their own commands:
   python -m flexbench.benchsheet     100 uL dye example -> bench/thursday_dye_run.html
@@ -295,10 +299,12 @@ def cmd_ingest(a) -> int:
 
 
 def cmd_twin(a) -> int:
-    from . import twin
+    from . import geometry, layout_search, twin
     out = pathlib.Path(a.out)
-    entries = twin.export_all(out)
-    print(f"twin data: {len(entries)} protocols -> {_rel(out)}")
+    entries = twin.export_all(out)                  # the replays and flow.json
+    geometry.export_geometry(out / "geometry.json")
+    layout_search.export_layout(out / "layout.json")
+    print(f"twin data: {len(entries)} protocols, material flow, geometry ledger and deck layout -> {_rel(out)}")
     return 0
 
 
@@ -325,10 +331,27 @@ def cmd_engine_check(a) -> int:
     return 1 if bad else 0
 
 
+# python -m flexbench NAME ... hands the rest of the line to that module's own command line
+FORWARD = {
+    "drivebench": ("drivebench", "agent benchmark, Track D: agents drive the Flex (SIMULATED until hardware)"),
+    "offline-track": ("offline_track", "agent benchmark, Track O: revise the twin from a bank of runs"),
+    "rounds": ("rounds", "agent benchmark, Track H: hardware round sheets and their scoring"),
+    "report": ("agentbench_report", "agent benchmark results page and hall card (out/agentbench)"),
+    "lhpolicy": ("lhpolicy", "liquid-handling RL policy: train, eval, propose (SIMULATED)"),
+    "mcp": ("mcp_server", "agent tools over MCP on stdio (the fake robot unless --allow-host)"),
+}
+
+
 def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] in FORWARD:
+        import importlib
+        return importlib.import_module(f"flexbench.{FORWARD[argv[0]][0]}").main(argv[1:])
     ap = argparse.ArgumentParser(prog="flexbench", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
+    for name, (_mod, text) in FORWARD.items():
+        sub.add_parser(name, help=f"{text}; python -m flexbench {name} --help", add_help=False)
     m = sub.add_parser("milestone", help="dye sim + one missed transfer + scored report")
     m.add_argument("--seed", type=int, default=2026)
     m.add_argument("--layout", choices=["plate", "deep_well"], default="plate",
@@ -396,8 +419,9 @@ def main(argv=None) -> int:
     e.add_argument("--only", help="only protocol files whose name contains this, e.g. dye")
     e.add_argument("--json", help="also write the rows to this JSON file")
     e.set_defaults(fn=cmd_engine_check)
-    from . import robot    # Flex HTTP API commands: python -m flexbench robot --help
+    from . import go, robot    # Flex HTTP API commands and the operator's go tokens
     robot.add_parser(sub)
+    go.add_parser(sub)
     a = ap.parse_args(argv)
     return a.fn(a)
 

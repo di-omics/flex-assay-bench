@@ -207,7 +207,9 @@ def protocol_roles(protocol_file) -> tuple[dict, dict]:
     if not k:
         return {}, {}
     roles = {(ln, slot): r for r, (ln, slot, _label) in k["LABWARE"].items()}
-    roles.update({(ln, slot): fam for fam, ln, slot in k["TIPRACKS"]})
+    for row in k["TIPRACKS"]:                      # (family, loadName, slot), or lhproto's (loadName, slot)
+        fam, ln, slot = row if len(row) == 3 else ("tips", *row)
+        roles[(ln, slot)] = fam
     labels = {r: label for r, (_ln, _slot, label) in k["LABWARE"].items()}
     return roles, labels
 

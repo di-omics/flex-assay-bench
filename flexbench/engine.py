@@ -166,10 +166,22 @@ def as_run_log(analysis: dict, run_id: str = "engine-analysis") -> dict:
     return {"data": run, "links": {}, "commands": {"data": cmds, "meta": {"cursor": 0, "totalLength": len(cmds)}}}
 
 
+def lift_for(path, want: float) -> float:
+    """The raise to check a file with: want, or the largest raise the file offers below it (its
+    LIFT_CHOICES_MM); 0.0 when the file offers none, so the raised-height check is skipped."""
+    for node in ast.parse(pathlib.Path(path).read_text()).body:
+        if (isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "LIFT_CHOICES_MM" for t in node.targets)):
+            offered = [float(c) for c in ast.literal_eval(node.value) if 0 < float(c) <= want]
+            return max(offered) if offered else 0.0
+    return want
+
+
 def check(path, plan: dict, days=None, lift_mm: float = LIFT_CHECK_MM) -> dict:
     """One protocol file against the twin's events for the same plan (and days). ok is True only if
-    every stroke, the step order, the raised heights and the run-log split all agree."""
+    every stroke, the step order, the raised heights and the run-log split all agree. The heights are
+    raised by lift_mm, or by the largest raise the file offers if that is less (lift_for)."""
     path = pathlib.Path(path)
+    lift_mm = lift_for(path, lift_mm) if lift_mm else 0.0
     events = Sim(plan, seed=0, nominal=True, infinite=True).run(days=days).events
     a = analyze(path)
     eng, eng_groups = engine_strokes(a, path)

@@ -573,7 +573,8 @@ class Toolbox:
                 "requirements": k.get("requirements"), "pipette": k.get("PIPETTE"),
                 "deck": {slot: {"role": role, "loadName": ln, "label": label}
                          for role, (ln, slot, label) in (k.get("LABWARE") or {}).items()},
-                "tips": [{"tips": t, "loadName": ln, "slot": s} for t, ln, s in k.get("TIPRACKS") or []],
+                "tips": [{"tips": t, "loadName": ln, "slot": s} for t, ln, s in
+                         (r if len(r) == 3 else ("tips", *r) for r in k.get("TIPRACKS") or [])],
                 "trash": k.get("TRASH"),
                 "liquids": [{"labware": lw, "well": w, "name": n, "volume_uL": v} for lw, w, n, v in
                             k.get("LIQUIDS") or []],
