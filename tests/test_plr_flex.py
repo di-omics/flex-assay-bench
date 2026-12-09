@@ -31,8 +31,9 @@ from flexbench.design import Config, build
 PLANS = {"dye_plate": {"assay": "dye", "dye_layout": "plate"},
          "dye_deep_well": {"assay": "dye", "dye_layout": "deep_well"},
          "ip1_96": {"assay": "ip1", "fmt": "96", "pipette": "p1000"}}
-# groups, transfers, mix_after, mix_before, pauses: the plans this runner was checked against (6 Dec 2026)
-SHAPE = {"dye_plate": (12, 24, 11, 0, 1), "dye_deep_well": (14, 34, 11, 0, 1), "ip1_96": (30, 82, 10, 3, 2)}
+# groups, transfers, mix_after, mix_before, pauses: the plans this runner was checked against (6 Dec 2026); ip1_96
+# since with the bench rules (cells resuspended before every 2nd stroke; add-cells and add-detection pauses), by dry run
+SHAPE = {"dye_plate": (12, 24, 11, 0, 1), "dye_deep_well": (14, 34, 11, 0, 1), "ip1_96": (30, 82, 10, 6, 4)}
 NO_ROBOT = "192.0.2.1"   # TEST-NET-1 (RFC 5737): reserved for documentation, never a robot
 PLR_SRC = pathlib.Path(os.environ.get("FLEXBENCH_PLR_SRC", "/nonexistent"))
 HEAD_METHODS = ("pick_up_tips", "drop_tips", "discard_tips", "aspirate", "aspirate_container", "dispense",
@@ -175,12 +176,14 @@ def test_practice_puts_each_column_back_where_it_came_from():
 
 
 def test_ip1_cell_troughs_mix_before_with_one_flow_rate():
-    calls = P.dry_run(plan_for("ip1_96"))
+    plan = plan_for("ip1_96")
+    calls = P.dry_run(plan)
     pre = [c for c in calls if "pre_mix" in c.args]
-    assert len(pre) == 3
-    for c in pre:
+    mixes = [tr["mix_before"] for op in groups(plan) for tr in op["transfers"] if tr["mix_before"]]
+    assert len(pre) == len(mixes) == 6
+    for c, (reps, vol) in zip(pre, mixes):
         assert c.name == "aspirate_container" and c.target == "reservoir"
-        assert c.args["pre_mix"] == P.FakeMix(volume=150.0, repetitions=2, flow_rate=L.FLOW["cells"]["aspirate"])
+        assert c.args["pre_mix"] == P.FakeMix(volume=vol, repetitions=reps, flow_rate=L.FLOW["cells"]["aspirate"])
         assert L.FLOW["cells"]["aspirate"] == L.FLOW["cells"]["dispense"]   # so one PyLabRobot rate loses nothing
 
 

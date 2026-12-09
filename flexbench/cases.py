@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import math
 import random
 
 from . import analyze
 from . import labware as L
 from . import pharm
+from .design import Compound, Config, build
 from .sim import Sim, affected_wells, nominal_run
 
 PAIRS = [("genuine_partial", "fault_prep"), ("genuine_low_potency", "fault_serial"), ("clean", "fault_well"),
@@ -159,7 +161,24 @@ def _nominal_camera(plan: dict) -> dict:
     return hit[1]
 
 
+_LEGACY: dict[str, dict] = {}
+
+
+def legacy_plan(plan: dict) -> dict:
+    """The benchmark's cases come from the assay plans as they were before the bench rules (Config(legacy=True)),
+    so its scores stay comparable: an assay plan built with the bench rules is rebuilt that way, once per config."""
+    if not plan.get("ready"):
+        return plan
+    key = json.dumps(plan["config"], sort_keys=True)
+    if key not in _LEGACY:
+        cfg = dict(plan["config"])
+        compounds = [Compound(**c) for c in cfg.pop("compounds")]
+        _LEGACY[key] = build(Config(**{**cfg, "compounds": compounds, "legacy": True}))
+    return _LEGACY[key]
+
+
 def make_case(plan: dict, kind: str, seed: int) -> dict:
+    plan = legacy_plan(plan)
     rng = random.Random(seed * 7919 + KINDS.index(kind))
     top_uM = max(m["final_uM"] for m in plan["dilution_map"].values() if "final_uM" in m)
     truths = truths_for(kind, top_uM, rng)

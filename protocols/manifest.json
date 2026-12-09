@@ -32,11 +32,13 @@
   "pipette": "p1000",
   "pipette_name": "flex_8channel_1000",
   "part": "",
-  "ot_sim": "passed (387 steps, opentrons 10.1.0)",
+  "ot_sim": "passed (388 steps, opentrons 10.1.0)",
   "ot_ok": true,
   "blocking": [],
-  "warnings": [],
-  "seconds": 1076.8
+  "warnings": [
+   "cells per well set"
+  ],
+  "seconds": 1152.0
  },
  {
   "file": "protocols/ip1_384_p50.py",
@@ -45,11 +47,15 @@
   "pipette": "p50",
   "pipette_name": "flex_8channel_50",
   "part": "",
-  "ot_sim": "passed (533 steps, opentrons 10.1.0)",
+  "ot_sim": "passed (591 steps, opentrons 10.1.0)",
   "ot_ok": true,
   "blocking": [],
-  "warnings": [],
-  "seconds": 1490.1
+  "warnings": [
+   "no stroke near the pipette minimum",
+   "cells per well set",
+   "384 low-volume plate: measured definition for cells"
+  ],
+  "seconds": 1629.9
  },
  {
   "file": "protocols/camp_gs_96_p1000.py",
@@ -58,11 +64,13 @@
   "pipette": "p1000",
   "pipette_name": "flex_8channel_1000",
   "part": "",
-  "ot_sim": "passed (396 steps, opentrons 10.1.0)",
+  "ot_sim": "passed (397 steps, opentrons 10.1.0)",
   "ot_ok": true,
   "blocking": [],
-  "warnings": [],
-  "seconds": 1115.5
+  "warnings": [
+   "cells per well set"
+  ],
+  "seconds": 1164.8
  },
  {
   "file": "protocols/camp_gs_384_p50.py",
@@ -71,11 +79,15 @@
   "pipette": "p50",
   "pipette_name": "flex_8channel_50",
   "part": "",
-  "ot_sim": "passed (543 steps, opentrons 10.1.0)",
+  "ot_sim": "passed (601 steps, opentrons 10.1.0)",
   "ot_ok": true,
   "blocking": [],
-  "warnings": [],
-  "seconds": 1524.6
+  "warnings": [
+   "no stroke near the pipette minimum",
+   "cells per well set",
+   "384 low-volume plate: measured definition for cells"
+  ],
+  "seconds": 1660.1
  },
  {
   "file": "protocols/camp_gi_96_p1000.py",
@@ -84,14 +96,15 @@
   "pipette": "p1000",
   "pipette_name": "flex_8channel_1000",
   "part": "",
-  "ot_sim": "passed (425 steps, opentrons 10.1.0)",
+  "ot_sim": "passed (474 steps, opentrons 10.1.0)",
   "ot_ok": true,
   "blocking": [],
   "warnings": [
    "no stroke near the pipette minimum",
-   "forskolin final concentration set"
+   "forskolin final concentration set",
+   "cells per well set"
   ],
-  "seconds": 1192.4
+  "seconds": 1362.5
  },
  {
   "file": "protocols/camp_gi_384_p50.py",
@@ -100,13 +113,16 @@
   "pipette": "p50",
   "pipette_name": "flex_8channel_50",
   "part": "",
-  "ot_sim": "passed (600 steps, opentrons 10.1.0)",
+  "ot_sim": "passed (729 steps, opentrons 10.1.0)",
   "ot_ok": true,
   "blocking": [],
   "warnings": [
-   "forskolin final concentration set"
+   "no stroke near the pipette minimum",
+   "forskolin final concentration set",
+   "cells per well set",
+   "384 low-volume plate: measured definition for cells"
   ],
-  "seconds": 1672.7
+  "seconds": 2089.6
  },
  {
   "file": "protocols/barr_96_p1000_day1.py",
@@ -115,11 +131,11 @@
   "pipette": "p1000",
   "pipette_name": "flex_8channel_1000",
   "part": "day 1",
-  "ot_sim": "passed (43 steps, opentrons 10.1.0)",
+  "ot_sim": "passed (53 steps, opentrons 10.1.0)",
   "ot_ok": true,
   "blocking": [],
   "warnings": [],
-  "seconds": 190.5
+  "seconds": 243.0
  },
  {
   "file": "protocols/barr_96_p1000_day2.py",
@@ -128,10 +144,10 @@
   "pipette": "p1000",
   "pipette_name": "flex_8channel_1000",
   "part": "day 2",
-  "ot_sim": "passed (301 steps, opentrons 10.1.0)",
+  "ot_sim": "passed (291 steps, opentrons 10.1.0)",
   "ot_ok": true,
   "blocking": [],
   "warnings": [],
-  "seconds": 721.8
+  "seconds": 700.0
  }
 ]

@@ -90,8 +90,71 @@ ROWS = "ABCDEFGHIJKLMNOP"
 
 
 def liquid_height_mm(lw: str, volume_ul: float) -> float:
-    """Flat-bottom estimate: volume over well area. Good enough for dispense heights."""
+    """Flat-bottom estimate: volume over well area. The dye plans and the follow-up use it; the assay plans use
+    inner_height_mm (the maker's well shape)."""
     return max(0.0, volume_ul) / LABWARE[lw]["area_mm2"]
+
+
+# The inside of one well, floor up, from the maker's definitions: the innerLabwareGeometry in opentrons_shared_data
+# 10.1.0. The versions apiLevel 2.20 loads carry none, so each entry is the first later version of the load name
+# with the same well: (definition version, sections). A section is (shape, bottom mm, top mm, bottom, top): x and y
+# in mm for "cuboidal", diameters for "conical", the radius of curvature twice for "spherical" (a cap on the floor).
+WELL_SHAPE = {
+    "res12": (3, (("cuboidal", 0.0, 2.05, (1.87, 64.45), (7.95, 70.53)),
+                  ("cuboidal", 2.05, 26.85, (7.95, 70.53), (8.35, 71.25)))),
+    "deep96": (3, (("cuboidal", 0.0, 1.67, (2.63, 2.63), (7.4, 7.4)),
+                   ("cuboidal", 1.67, 38.05, (7.4, 7.4), (8.2, 8.2)))),
+    "pcr96": (3, (("spherical", 0.0, 0.2, 3.015, 3.015),
+                  ("conical", 0.2, 9.89, 2.16, 5.26),
+                  ("conical", 9.89, 14.7, 5.26, 5.34))),
+    "plate96": (3, (("conical", 0.0, 10.668, 6.35, 6.858),)),
+    "plate384": (4, (("cuboidal", 0.0, 11.43, (2.667, 2.667), (3.632, 3.632)),)),
+}
+WELL_SHAPE["plate96s"] = WELL_SHAPE["plate96"]
+
+
+def inner_volume_ul(lw: str, h_mm: float) -> float:
+    """What one well (one trough) holds up to h_mm over its floor, by the maker's well shape."""
+    out = 0.0
+    for shape, lo, hi, a, b in WELL_SHAPE[lw][1]:
+        t = min(h_mm, hi) - lo
+        if t <= 0:
+            continue
+        if shape == "cuboidal":
+            ax, ay = (b[0] - a[0]) / (hi - lo), (b[1] - a[1]) / (hi - lo)
+            out += a[0] * a[1] * t + (a[0] * ay + a[1] * ax) * t * t / 2 + ax * ay * t ** 3 / 3
+        elif shape == "conical":
+            r0, k = a / 2, (b - a) / 2 / (hi - lo)
+            out += math.pi * (r0 * r0 * t + r0 * k * t * t + k * k * t ** 3 / 3)
+        else:                                   # spherical cap on the floor
+            out += math.pi * t * t * (3 * a - t) / 3
+    return out
+
+
+def inner_height_mm(lw: str, volume_ul: float) -> float:
+    """The liquid height over the floor that volume_ul makes in one well (one trough), by the maker's well shape."""
+    lo, hi = 0.0, WELL_SHAPE[lw][1][-1][2]
+    if volume_ul <= 0:
+        return 0.0
+    if volume_ul >= inner_volume_ul(lw, hi):
+        return hi
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if inner_volume_ul(lw, mid) < volume_ul else (lo, mid)
+    return (lo + hi) / 2
+
+
+# What each stand-in really is, for the assay protocols' headers and run cards (the dye run's are in "dye_run").
+STAND_IN = {
+    "plate96": "a white solid 96-well plate (full area) on the Corning 360 uL flat definition",
+    "plate96s": "a second white solid 96-well plate (HTRF standards) on the Corning 360 uL flat definition",
+    "plate384": "the kits' 384-well low-volume white plate (e.g. Greiner 784075) on a standard-volume Corning 384 "
+                "definition: its wells are shallower and narrower, so heights in it are not known. WATER RUNS ONLY "
+                "until a measured definition replaces it",
+    "deep96": "the PEKYBIO 2 mL round U-bottom deep-well plate in hand on the NEST 2 mL deep-well definition (a "
+              "tapered square well): dead volumes and heights assume the NEST well, so use NEST plates or a "
+              "measured definition for cell runs",
+}
 
 
 def well_name(lw: str, channel: int, col: int, off: int = 0) -> str:

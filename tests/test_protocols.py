@@ -126,7 +126,7 @@ def test_two_day_protocol_files_split_the_ops_by_day():
     day1, day2 = _ops_for_robot(plan, [1]), _ops_for_robot(plan, [2])
     assert {o["id"] for o in day1} | {o["id"] for o in day2} == {o["id"] for o in plan["ops"]}
     assert not {o["id"] for o in day1} & {o["id"] for o in day2}
-    assert [o["step"] for o in day1] == ["plate_cells", "plate_cells"]
+    assert [o["step"] for o in day1] == ["add_cells", "plate_cells", "plate_cells"]
 
 
 # ----------------------------------------------------------------------------- opentrons_simulate
