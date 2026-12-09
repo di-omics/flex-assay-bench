@@ -175,8 +175,10 @@ def test_decide_fault_records_repeat_and_why(tmp_path):
 def test_decide_clean_new_concentration(tmp_path):
     rec = fu.decide(campaign(tmp_path, fault=None))
     assert rec["decision"]["call"] == "genuine" and rec["buildable"]
-    assert (rec["chosen"]["kind"], rec["chosen"]["final_uM"], rec["chosen"]["final_uM_asked"]) == (
-        "new_concentration", 0.0507, 0.05070584739008618)
+    assert (rec["chosen"]["kind"], rec["chosen"]["final_uM"]) == ("new_concentration", 0.0507)
+    # The asked value is the baseline's fitted EC50, so its last digits depend on the platform's maths library
+    # (0.05070584739 on macOS, 0.05070584720 on Linux). The plan uses the snapped value above, which does not move.
+    assert rec["chosen"]["final_uM_asked"] == pytest.approx(0.0507058473, rel=1e-6)
 
 
 def test_policy_rules(tmp_path):
