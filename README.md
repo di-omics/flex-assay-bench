@@ -18,6 +18,8 @@ for an Opentrons Flex set up for GPCR cell assays (IP-One, cAMP Gs and Gi, beta-
 Walkthrough: <https://di-omics.github.io/flex-assay-bench/walkthrough/>. The first real run is a
 dyed-water serial dilution, so the twin is checked against the robot before any biology.
 
+The [six-workflow operator plan](https://di-omics.github.io/flex-assay-bench/operator-plan/) includes the IP-One, cAMP, beta-arrestin, plasma, gastric and intestinal stability setups, the protocol downloads, and a checklist for the first physical dry run.
+
 ## Status
 
 - All 10 protocols pass `opentrons_simulate` (opentrons 10.1.0). None has run on a robot yet.
