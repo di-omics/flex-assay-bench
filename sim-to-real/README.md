@@ -86,6 +86,11 @@ footage. Wells fill with dye and water as the run goes.
 - `build_twin.py`: rebuilds `twin-data.json`. It needs the run exports, the protocol files that ran
   and the GoPro offsets, which are kept outside this repo; the plan side comes from git. Usage is in
   its docstring.
+- `footage/`: the Flex deck camera's view of the 5 runs that both cameras filmed, cropped to the
+  deck, at 8x with still stretches cut (H.264, no sound). The page plays each clip under the twin
+  and keeps the 2 in step. The GoPro view and the full-length recordings are kept outside this repo.
+- `preview.png`: the picture shown when the page's link is shared.
 
 To view the page locally, from the repo root: `python -m http.server 8000`, then open
-`http://localhost:8000/sim-to-real/`.
+`http://localhost:8000/sim-to-real/`. That server cannot seek inside a video file, so the footage
+plays there but does not follow the twin; the published page does both.

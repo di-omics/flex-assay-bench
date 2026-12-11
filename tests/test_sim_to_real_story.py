@@ -5,6 +5,7 @@ import json
 import math
 import pathlib
 import re
+import struct
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PAGE = ROOT / "sim-to-real" / "index.html"
@@ -14,6 +15,17 @@ DATA = ROOT / "sim-to-real" / "twin-data.json"
 def _clock(seconds: float) -> str:
     hours, minutes = divmod(round(seconds / 60), 60)
     return f"{(hours % 12) or 12}:{minutes:02d} {'AM' if hours < 12 else 'PM'}"
+
+
+def _mp4_seconds(path: pathlib.Path) -> float:
+    """Length of an MP4 from its movie header."""
+    raw = path.read_bytes()
+    at = raw.index(b"mvhd") + 4
+    if raw[at] == 1:
+        scale, units = struct.unpack(">IQ", raw[at + 20:at + 32])
+    else:
+        scale, units = struct.unpack(">II", raw[at + 12:at + 20])
+    return units / scale
 
 
 def test_story_numbers_match_the_data():
@@ -77,6 +89,14 @@ def test_story_numbers_match_the_data():
     filmed = {r["key"] for r in flex if (r.get("camera") or {}).get("gopro_file")}
     table = re.search(r"const FOOTAGE = \{(.*?)\};", page, re.S).group(1)
     assert set(re.findall(r"^\s+'?([0-9a-f]{8})'?: \['", table, re.M)) == filmed
+    clips = re.findall(r"^\s+'?[0-9a-f]{8}'?: \['([a-z0-9-]+)'", table, re.M)
+    assert len(clips) == len(filmed)
+    assert {p.name for p in (ROOT / "sim-to-real" / "footage").glob("*.mp4")} == {f"{c}.mp4" for c in clips}
+    # each clip is as long as the stretches of run time the table says it keeps, at 8x
+    for clip, kept in re.findall(r"^\s+'?[0-9a-f]{8}'?: \['([a-z0-9-]+)', (\[\[.*?\]\])\]", table, re.M):
+        seconds = _mp4_seconds(ROOT / "sim-to-real" / "footage" / f"{clip}.mp4")
+        assert abs(seconds - sum(b - a for a, b in json.loads(kept)) / 8) < 0.05, clip
+    assert "the deck camera's view of those 5" in page       # the clips are the deck camera only
     assert f"How the {len(filmed)} filmed runs were started" in page
     assert f"The {len(filmed)} filmed runs were started from Python through PyLabRobot" in story
     cameras = sum(1 for r in flex if r.get("camera"))

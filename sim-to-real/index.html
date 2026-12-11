@@ -35,7 +35,7 @@ p{margin:0}
 .story a,#last-mile a{color:var(--water);text-underline-offset:3px}
 .footage{margin:18px 0 0}
 .footage[hidden]{display:none}
-.footage video{display:block;width:100%;height:auto;background:#000;border-radius:6px}
+.footage video{display:block;width:100%;max-width:460px;height:auto;background:#000;border-radius:6px}
 .footage figcaption{font-size:13px;color:var(--mute);margin-top:6px}
 .assay-guide{margin-bottom:18px;display:grid;grid-template-columns:1.35fr 1fr;gap:14px 40px}
 .assay-guide h2,.plate-title{font-size:clamp(21px,2.3vw,28px);margin:0 0 6px}
@@ -171,7 +171,7 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--rule)}
 <p class="hint">Drag to turn the deck; Ctrl and scroll, or the buttons, to zoom. Arrow keys step, space plays. Barcode: violet dispenses, blue aspirates, grey pauses.</p>
 <p class="src" id="src"></p>
 <figure class="footage" id="footage" hidden><video id="vid" muted playsinline preload="metadata" controls aria-label="Footage of this run on the Flex"></video>
-<figcaption>The same run on the real Flex, at 8&times; with still stretches cut. Left: the Flex's deck camera. Right: a GoPro at deck level. Press play and the twin follows the footage; move the twin and the footage follows. Timing is approximate.</figcaption></figure>
+<figcaption>The same run on the real Flex, filmed by the Flex's own deck camera, at 8&times; with still stretches cut. Press play and the twin follows the footage; move the twin and the footage follows. Timing is approximate.</figcaption></figure>
 </div>
 <aside class="card" id="card" aria-live="polite"></aside>
 </div>
@@ -197,7 +197,7 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--rule)}
 <section class="band"><div class="wrap">
 <h2>All runs on the Flex</h2>
 <div class="case-copy"><div><h3>How the 5 filmed runs were started</h3><p>I loaded the deck and the liquids by hand. Each run was then started and resumed from a Python script through PyLabRobot's connection to the Flex's HTTP API, with no click in the Opentrons App. The files were ordinary Opentrons protocols, and the Flex's own engine ran every command. That script is not in this repo; the repo's own plr_flex runner is still untested on hardware.</p></div>
-<div><h3>What the cameras show</h3><p>The Flex's deck camera recorded 7 runs, and 5 of them also have a GoPro view. The clips under the twin are those 5 at 8&times;, with still stretches cut and the 2 views lined up by pipette motion. Video shows that the steps ran, not how much liquid moved.</p></div></div><br>
+<div><h3>What the cameras show</h3><p>The Flex's deck camera recorded 7 runs, and 5 of them also have a GoPro view. The clips under the twin are the deck camera's view of those 5, cropped to the deck, at 8&times; with still stretches cut. Video shows that the steps ran, not how much liquid moved.</p></div></div><br>
 <div class="figs" id="figs"></div>
 <div class="scroll"><table class="runs" id="runs"></table></div>
 <p class="sub" id="timing" style="margin-top:14px"></p>
@@ -804,11 +804,11 @@ function maps(cur) {
 function updPlay() { const b = $('#play'); b.innerHTML = playing ? '&#10073;&#10073;' : '&#9654;'; b.setAttribute('aria-label', playing ? 'Pause' : 'Play'); }
 // Footage: an 8x cut per filmed run. Each pair is a stretch of run time, in seconds, that the cut keeps.
 const FOOTAGE = {
-  d1d7e4f9: ['ip-one', [[3.33,5.33],[12.33,176],[178.67,228.67],[231.33,396.67],[399.33,944],[946.67,1445],[1449.67,1458.3]]],
-  f1dc06db: ['camp-gs', [[19.33,21.33],[84.67,252.67],[255.33,928.67],[932.33,1072.67],[1076,1097],[1099.67,1121],[1123.67,1145],[1148.67,1169.67],[1172.33,1194.67],[1197.33,1568.33],[1573.33,1582.57]]],
-  '7efb8250': ['beta-arrestin-day-1', [[38,242],[246.33,257.87]]],
-  '7b869944': ['beta-arrestin-day-2', [[82.33,521.33],[524,566.67],[569.33,904.33],[907,1017.67],[1020.67,1361],[1365,1375.14]]],
-  d64800ed: ['plasma-stability', [[13.33,186.33],[201.67,232.67],[261.67,294],[381.67,410.33],[413.67,423.95]]]};
+  d1d7e4f9: ['ip-one', [[12.33,176],[178.67,228.67],[231.33,396.67],[399.33,944],[946.67,1445],[1449.67,1458.3]]],
+  f1dc06db: ['camp-gs', [[84.67,252.67],[255.33,928.67],[932.33,1072.67],[1076,1097],[1099.67,1121],[1123.67,1145],[1148.67,1169.67],[1172.33,1194.67],[1197.33,1568.33],[1573.33,1582.32]]],
+  '7efb8250': ['beta-arrestin-day-1', [[38,242],[246.33,257.66]]],
+  '7b869944': ['beta-arrestin-day-2', [[82.33,521.33],[524,566.67],[569.33,904.33],[907,1017.67],[1020.67,1361],[1365,1374]]],
+  d64800ed: ['plasma-stability', [[13.33,186.33],[201.67,232.67],[261.67,294],[381.67,410.33],[413.67,423.68]]]};
 const vidEl = $('#vid'), footEl = $('#footage'); let footTimer = 0;
 function clipTime(kept, t) { let sum = 0; for (const [a, b] of kept) { if (t <= a) break; sum += Math.min(t, b) - a; } return sum / 8; }
 function footage(r) {
