@@ -11,6 +11,11 @@ Each protocol has up to three versions side by side:
   run's own settings.
 - **Flex**: the robot's own command log for the run.
 
+Select an assay to see its biological question and intended readout. Choose a transfer or mix to
+see its purpose, its rehearsal material and the affected wells. On the five paired-camera stages,
+Python used PyLabRobot's HTTP connection to start and resume native Opentrons protocols. The
+operator loaded labware and liquids. The Flex Protocol Engine executed the pipetting.
+
 The deck, labware and wells come from Opentrons' definitions and the labware offsets stored on the
 robot. Each step shows the well, volume, height above the well bottom, flow rate, push-out and tips,
 how long it took on the Flex and a model time; for the filmed runs, also where it falls in the
@@ -49,6 +54,8 @@ footage. Wells fill with dye and water as the run goes.
 ## Files
 
 - `index.html`: the page (three.js r128 from cdnjs). It reads `twin-data.json`.
+- `assay-steps.js`: labels the assay role of each command from its route and workflow.
+  Run `node --test sim-to-real/assay-steps.test.cjs` from the repository root to verify the labels.
 - `twin-data.json`: a JSON array, one record per line. The first is `meta` (deck, labware
   definitions, the timing model, the workflows); then the plan simulations (`plan-<workflow>`), the
   Flex runs (keyed by the first 8 characters of the run id) and the simulation-only twins
