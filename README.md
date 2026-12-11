@@ -20,13 +20,20 @@ dyed-water serial dilution, so the twin is checked against the robot before any 
 
 The [six-workflow operator plan](https://di-omics.github.io/flex-assay-bench/operator-plan/) includes the IP-One, cAMP, beta-arrestin, plasma, gastric and intestinal stability setups, the protocol downloads, and a checklist for the first physical dry run.
 
+The [sim-to-real twins](https://di-omics.github.io/flex-assay-bench/sim-to-real/) replay the dye and
+water runs of that plan on a 3D Flex, each run next to its simulation, command by command
+([sim-to-real/](sim-to-real/)).
+
 ## Status
 
-- All 10 protocols pass `opentrons_simulate` (opentrons 10.1.0). None has run on a robot yet.
+- All 10 protocols pass `opentrons_simulate` (opentrons 10.1.0). None of these 10 has run on a robot yet.
+- Corrected files of the six-workflow plan ran on a Flex with dye and water, with no plate reader:
+  9 runs of 4 protocols, 6 finished. All 2,158 commands in the Flex's logs matched the engine's
+  simulation of the file that ran ([sim-to-real/](sim-to-real/)).
 - For all 10, the commands the Opentrons engine produces (`opentrons analyze`) match the
   simulator's strokes one for one (`engine-check`, run in CI). The twin replays all 10.
 - Every benchmark and RL number here is SIMULATED. Water results and biology results are kept
-  apart. Nothing in the repo has run on a robot.
+  apart. Apart from the dye and water runs in `sim-to-real/`, nothing in the repo has run on a robot.
 - Model runs (Claude Fable 5.2 and Opus 5.5, Astra 6.2) are wired in but have not been run.
 - About 1,200 tests (`python -m pytest`); `-m "not slow"` skips the simulator checks.
 
@@ -144,7 +151,10 @@ hidden simulated tasks: the maker's defaults 0.359, my rules as written 0.498, t
 protocols use 0.580, the trained policy 0.581. Against the protocols' own settings the policy adds
 +0.001 (95% interval -0.014 to +0.016): in the twin it learns the push-out cap and the slower flows the
 protocols already have, and nothing more. The twin's physics is assumed until real plates are fitted.
-Details: [docs/rl_bridge.md](docs/rl_bridge.md).
+Details: [docs/rl_bridge.md](docs/rl_bridge.md). The first robot runs are in
+[sim-to-real/](sim-to-real/): their commands matched the engine's simulation one for one, and a
+timing model fitted on those logs predicts each finished run's motion time within 13%. With no plate
+reader on those runs, the liquid dimensions are still open.
 
 ## Follow-up bench: genuine response or handling error?
 
@@ -272,6 +282,16 @@ the engine's commands as a run log, to check that `ingest` splits them into the 
 shows the twin replays what the robot will be sent. It says nothing about how the liquid behaves,
 or where the labware really sits; the dyed-water run checks those.
 
+## Sim-to-real twin
+
+`sim-to-real/index.html` replays the six-workflow runs on a 3D Flex. For each protocol that ran, it
+shows the published plan's simulation, the engine's simulation of the file that ran with that run's
+settings, and the Flex's own command log, step by step, with wells filling as the run goes and, for
+the filmed runs, each step's place in the footage. cAMP Gi, gastric and intestinal stability did not
+run and are simulated only. What changed between the plan and the files that ran is listed per
+protocol: plates, heights, a pause for loading by hand, and push-outs in the mixes. Data, format and
+limits: [sim-to-real/README.md](sim-to-real/README.md).
+
 ## The 100 uL dyed-water protocol
 
 A separate model comparison uses its own [80 uL protocol, plate map and scorer](https://github.com/di-omics/ot-flex-automation/tree/c1eecdef59a88e8f8a40e557164a02babb1c1d5a/bench). The commands below are for this repository's 100 uL plate.
@@ -320,6 +340,7 @@ flexbench/     plans, protocol renderer, simulator, cases, policies, scoring, re
                layout search
 protocols/     the rendered Flex protocols (Python API 2.20) and manifest.json
 twin/          the digital twin page and its data
+sim-to-real/   the six-workflow runs on a Flex, replayed next to their simulations
 walkthrough/   the project's walkthrough page
 docs/          agent-native Flex, agent benchmark, RL bridge
 bench/         the bench sheet for the dyed-water run and the run cards for all 10 files
@@ -329,7 +350,9 @@ out/           generated reports and run logs (not tracked)
 
 ## Limits
 
-- Nothing here has run on a robot or a real plate yet; the dyed-water run is the first check.
+- Apart from the six-workflow dye and water runs in `sim-to-real/`, which had no plate reader,
+  nothing here has run on a robot or a real plate yet. A dyed-water plate that is read is still the
+  first check of the liquid.
 - Every agent-benchmark and RL number is SIMULATED, from a fake robot and a liquid-handling twin
   whose physics is assumed; no model has been run on the benchmark yet.
 - The 384-well files run on a stand-in plate definition: water runs only, until a measured
