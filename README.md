@@ -289,10 +289,10 @@ or where the labware really sits; the dyed-water run checks those.
 `sim-to-real/index.html` replays the six-workflow runs on a 3D Flex. For each protocol that ran, it
 shows the published plan's simulation, the engine's simulation of the file that ran with that run's
 settings, and the Flex's own command log, step by step, with wells filling as the run goes and, for
-the filmed runs, each step's place in the footage. cAMP Gi, gastric and intestinal stability did not
-run and are simulated only. What changed between the plan and the files that ran is listed per
-protocol: plates, heights, a pause for loading by hand, and push-outs in the mixes. Data, format and
-limits: [sim-to-real/README.md](sim-to-real/README.md).
+the filmed runs, each step's time in the full-length recordings. cAMP Gi, gastric and intestinal
+stability did not run and are simulated only. What changed between the plan and the files that ran
+is listed per protocol: plates, heights, a pause for loading by hand, and push-outs in the mixes.
+Data, format and limits: [sim-to-real/README.md](sim-to-real/README.md).
 
 ## The 100 uL dyed-water protocol
 

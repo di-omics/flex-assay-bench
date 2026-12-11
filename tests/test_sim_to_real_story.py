@@ -59,7 +59,7 @@ def test_story_numbers_match_the_data():
     # one clean pass: the last finished run of each protocol, and both days of beta-arrestin
     one_pass = {(r["workflow"], r["variant"] if r["workflow"] == "barr" else ""): r["seconds"] for r in done}
     assert len(one_pass) == len(protocols) + 1
-    assert f"One clean pass of all {len(protocols)} is about {round(sum(one_pass.values()) / 60)} minutes of robot time" in story
+    assert f"A clean pass of all {len(protocols)} is about {round(sum(one_pass.values()) / 60)} minutes of robot time" in story
 
     # the twin's time model: each finished run is predicted from the other runs
     worst = max(abs(r["timing"]["predicted_motion"] - r["timing"]["actual_motion"]) / r["timing"]["actual_motion"]
@@ -97,8 +97,8 @@ def test_story_numbers_match_the_data():
         seconds = _mp4_seconds(ROOT / "sim-to-real" / "footage" / f"{clip}.mp4")
         assert abs(seconds - sum(b - a for a, b in json.loads(kept)) / 8) < 0.05, clip
     assert "the deck camera's view of those 5" in page       # the clips are the deck camera only
-    assert f"How the {len(filmed)} filmed runs were started" in page
-    assert f"The {len(filmed)} filmed runs were started from Python through PyLabRobot" in story
+    assert f"How the {len(filmed)} runs filmed by both cameras were started" in page
+    assert f"The {len(filmed)} runs filmed by both cameras were started from Python through PyLabRobot" in story
     cameras = sum(1 for r in flex if r.get("camera"))
     assert f"deck camera recorded {cameras} runs, and {len(filmed)} of them also have a GoPro view" in page
 

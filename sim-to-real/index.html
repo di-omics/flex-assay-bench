@@ -140,10 +140,10 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--rule)}
 <p class="lede">A GPCR peptide screen starts with receptor signaling (IP-One, cAMP, beta-arrestin), then stability for the best candidates. I simulated the liquid handling for those assays, then ran 4 of the 7 protocols on a real Opentrons Flex in a space with no wet lab, so dye and water stood in for peptides, cells and reagents. The second question: how fast does a simulated protocol become a real run?</p>
 <ol class="story" aria-label="The story in 5 steps">
 <li><h2>The twin came first</h2><p>I built a <a href="../twin/">3D twin of the Flex</a> that replays a protocol file as the Opentrons simulator runs it. The <a href="../operator-plan/">plan for this campaign</a>, with each protocol simulated, was public about 30 minutes before the first run's first command.</p></li>
-<li><h2>Then the real Flex</h2><p>From 3:40 PM to 7:10 PM the Flex logged 9 runs of 4 protocols with dye and water: IP-One, cAMP Gs, beta-arrestin and plasma stability. The 5 filmed runs were started from Python through PyLabRobot, with no click in the Opentrons App. One clean pass of all 4 is about 84 minutes of robot time, before the incubations a real assay adds. cAMP Gi and the gastric and intestinal stability protocols stayed in simulation.</p></li>
+<li><h2>Then the real Flex</h2><p>From 3:40 PM to 7:10 PM the Flex logged 9 runs of 4 protocols with dye and water: IP-One, cAMP Gs, beta-arrestin and plasma stability. The 5 runs filmed by both cameras were started from Python through PyLabRobot, with no click in the Opentrons App. A clean pass of all 4 is about 84 minutes of robot time, before the incubations a real assay adds. cAMP Gi and the gastric and intestinal stability protocols stayed in simulation.</p></li>
 <li><h2>The gap was in my plan</h2><p>All 2,158 commands in the Flex's logs matched the simulation of the file that ran. I changed the plates, the heights and the mixing. IP-One took 5 runs: 3 stopped early and 2 finished, the first of them 71 minutes after the first start. cAMP Gs then started about 7 minutes after its simulation finished, and the last 4 runs all finished.</p></li>
 <li><h2>The real runs tuned the twin</h2><p>The twin's time model is now fitted on the robot's own logs. On runs it did not see, it predicts each finished run's motion time within 13%. The settings that worked also drive the twins of the 2 stability protocols that have not run yet.</p></li>
-<li><h2>The last mile is the liquid</h2><p>The logs show what the robot did and when, not how much liquid reached each well. Next: <a href="#last-mile">rhodamine B and a plate reader</a>, so the twin's liquid model and the RL policy that picks the pipetting settings can be tuned on measured plates.</p></li>
+<li><h2>The last mile is the liquid</h2><p>The logs show what the robot did and when, not how much liquid reached each well. Next: <a href="#last-mile">rhodamine B and a plate reader</a>, so the twin's liquid model can be tuned on measured plates, and then the RL policy, which has picked pipetting settings only in simulation so far.</p></li>
 </ol>
 </div></header>
 <nav class="band" aria-label="Protocols"><div class="wrap tabs" id="tabs" role="tablist"></div></nav>
@@ -177,7 +177,7 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--rule)}
 </div>
 <h2 class="plate-title">Plate map</h2><p class="plate-guide" id="plate-guide"></p>
 <div class="maps" id="maps"></div>
-<p class="key">Dot size: the volume the commands put in the well. Color: light blue for water to the dye's own color by dye fraction on a log scale, from undiluted to 1 in 100,000 (violet on the GPCR tabs, darker blue on the stability tabs). On the stability tabs, row H is the separately prepared dye reference: it is drawn navy and not counted as dye. Outlined: the wells under the 8 tips at this step. The map assumes complete mixing and full delivery of every commanded volume.</p>
+<p class="key">Dot size: the volume the commands put in the well, as a share of what the well holds. Square wells and the reservoir keep their size and turn more opaque as they fill. Color: light blue for water to the dye's own color by dye fraction on a log scale, from undiluted to 1 in 100,000 (violet on the GPCR tabs, darker blue on the stability tabs). On the stability tabs, row H is the separately prepared dye reference: it is drawn navy and not counted as dye. Outlined: the wells under the 8 tips at this step. The map assumes complete mixing and full delivery of every commanded volume.</p>
 </div></section>
 <section class="band"><div class="wrap"><h2>Where this fits in a peptide screen</h2><div class="case-copy">
 <div><h3>From a designed sequence to a shortlist</h3><p>In a real screen, each synthesized peptide goes into an 11-point concentration series on cells with the receptor, next to a known agonist and a vehicle control. The readout gives potency (EC50) and maximal response (Emax) against that reference. Binding and receptor occupancy need a separate measurement.</p></div>
@@ -196,8 +196,8 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--rule)}
 </div></section>
 <section class="band"><div class="wrap">
 <h2>All runs on the Flex</h2>
-<div class="case-copy"><div><h3>How the 5 filmed runs were started</h3><p>I loaded the deck and the liquids by hand. Each run was then started and resumed from a Python script through PyLabRobot's connection to the Flex's HTTP API, with no click in the Opentrons App. The files were ordinary Opentrons protocols, and the Flex's own engine ran every command. That script is not in this repo; the repo's own plr_flex runner is still untested on hardware.</p></div>
-<div><h3>What the cameras show</h3><p>The Flex's deck camera recorded 7 runs, and 5 of them also have a GoPro view. The clips under the twin are the deck camera's view of those 5, cropped to the deck, at 8&times; with still stretches cut. Video shows that the steps ran, not how much liquid moved.</p></div></div><br>
+<div class="case-copy"><div><h3>How the 5 runs filmed by both cameras were started</h3><p>I loaded the deck and the liquids by hand. Each run was then started and resumed from a Python script through PyLabRobot's connection to the Flex's HTTP API, with no click in the Opentrons App. The files were ordinary Opentrons protocols, and the Flex's own engine ran every command. That script is not in this repo; the repo's own plr_flex runner is still untested on hardware.</p></div>
+<div><h3>What the cameras show</h3><p>The Flex's deck camera recorded 7 runs, and 5 of them also have a GoPro view. The clips under the twin are the deck camera's view of those 5, cropped to the deck, at 8&times; with still stretches cut. The GoPro view is not on this page. Video shows that the steps ran, not how much liquid moved.</p></div></div><br>
 <div class="figs" id="figs"></div>
 <div class="scroll"><table class="runs" id="runs"></table></div>
 <p class="sub" id="timing" style="margin-top:14px"></p>
@@ -211,19 +211,19 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--rule)}
 <div><h2>Caveats</h2><ul>
 <li>Positions come from the Opentrons deck and labware definitions plus the offsets stored on the robot. The calibration probe would not seat, so no fresh position check was run.</li>
 <li>Liquid levels assume flat-bottomed wells and full delivery of each requested volume.</li>
-<li>Footage times: deck camera time is the command's start minus the recording's start; GoPro time adds an offset fitted by matching pipette motion in the 2 views, good to about 1 to 2.5 s.</li>
+<li>Camera times on the step card are positions in the full-length recordings, which are not in this repo: deck camera time is the command's start minus the recording's start; GoPro time adds an offset fitted by matching pipette motion in the 2 recordings, good to about 1 to 2.5 s.</li>
 <li>Gastric and intestinal never ran: their twins simulate the corrected plasma file with the matrix switched. cAMP Gi has only the published plan.</li>
 <li>The 7 minutes from simulation to the cAMP Gs start compare the laptop's clock with the robot's. Their offset was not checked.</li>
 </ul></div>
 </div></section>
 <section class="band" id="last-mile"><div class="wrap">
 <h2>The last mile: liquid QC</h2>
-<p class="sub">Commands and video show that each step ran. They do not measure volume. That takes 1 more run.</p>
+<p class="sub">Commands and video show that each step ran. They do not measure volume. That takes a dye plate read on a plate reader.</p>
 <ul class="notes">
 <li>What it takes: the same protocol files with rhodamine B as the dye, a plate reader, and standards made by hand in the same plate type and final volume. Each well's signal becomes an amount of dye. That is a delivered volume only where 1 dyed transfer of known concentration went into the well; water-only additions need a dyed pass of their own or a weighed plate.</li>
 <li>What it gives: each well's deviation from its expected dye amount, the CV across the 8 channels in each column, and how closely the 11-point, threefold IP-One series follows its curve over the levels the reader can quantify. The series spans 59,049-fold, so its ends need a second gain or dye concentration.</li>
 <li>Where the twin comes in: it already works out the volume and dye fraction each well should hold after every step, so every measured well has a number to meet.</li>
-<li>The <a href="https://github.com/di-omics/flex-assay-bench/blob/main/docs/rl_bridge.md">RL policy</a> that picks the pipetting settings has trained only inside the twin. It is retrained once the twin's liquid model is fitted on those plates, then tested in paired runs on the robot.</li>
+<li>The <a href="https://github.com/di-omics/flex-assay-bench/blob/main/docs/rl_bridge.md">RL policy</a> that picks the pipetting settings has trained only inside the twin. The plan: fit the twin's liquid model on those plates, retrain the policy, then test it in paired runs on the robot.</li>
 </ul>
 <p class="sub">The aim for every new assay: tune it in simulation, run it once on the robot, confirm it on the plate reader.</p>
 </div></section>
@@ -294,7 +294,7 @@ const NAMES = {aspirate: 'Aspirate', dispense: 'Dispense', pickUpTip: 'Pick up t
 const NOTES = {
   ip1: c => [
     'The plan simulated NEST 96-well 200 \u00b5L plates. The Flex ran Corning 96-well 360 \u00b5L flat plates, with labware versions pinned to the offsets already stored on the robot: the calibration probe would not seat, so there was no fresh position check.',
-    'The first 2 runs kept the heights of the plan. The 2 finished v2 runs set new ones in the run settings, and the stopped 0.5 mm run had its own. Every value is in the table.',
+    'The first 2 runs kept the height settings of the plan; the same setting reads 7.67 mm in the shallower Corning well where the plan reads 7.8 mm. The 2 finished v2 runs set new heights in the run settings, and the stopped 0.5 mm run had its own. Every value is in the table.',
     `Mixing. v1 pushed air out at the end of every mixing stroke, and after a push-out the head has to lift out of the well and reset its plunger before it can aspirate again: ${c.p1} lifts in the full file. v2 mixes at 1 height and pushes out only on the last stroke: ${c.p2} lifts. At the same volume and flow rate, the median aspirate in the dilution plate fell from ${c.v1} s in v1 to ${c.v2} s in v2${c.lift ? `; fitted on all the logs, each lift costs about ${c.lift} s` : ''}.`,
     'From v2 on, the run pauses before the first tip pickup so the dye stock can be filled off deck and reseated.',
     'The 4th run tried the B2 dispense at 0.5 mm above the bottom with fresh tips. It was stopped at that pause, before any liquid moved.'],
@@ -680,9 +680,9 @@ function figures() {
 function campaign() {
   const runs = Object.values(REC).filter(r => r.kind === 'flex').sort((a, b) => a.t0s - b.t0s);
   const wl = id => META.workflows.find(w => w.id === id).label;
-  $('#runs').innerHTML = '<thead><tr><th>Start</th><th>Protocol</th><th>Run</th><th>Status</th><th class="n">Commands run</th><th class="n">Same as simulation</th><th class="n">Motion, Flex</th><th class="n">Model</th><th>Footage</th></tr></thead><tbody>' +
+  $('#runs').innerHTML = '<thead><tr><th>Start</th><th>Protocol</th><th>Run</th><th>Status</th><th class="n">Commands run</th><th class="n">Same as simulation</th><th class="n">Motion, Flex</th><th class="n">Model</th><th>Filmed by</th></tr></thead><tbody>' +
     runs.map(r => { const c = r.compare, t = r.timing, cam = r.camera;
-      const foot = cam ? 'Deck camera' + (cam.gopro_file ? ', GoPro ' + cam.gopro_file : '') : 'none';
+      const foot = cam ? 'Deck camera' + (cam.gopro_file ? ' and GoPro' : '') : 'not filmed';
       return `<tr tabindex="0" data-k="${esc(r.key)}"><td class="n">${esc(r.start)}</td><td>${esc(wl(r.workflow))}</td><td>${esc(r.variant)}</td><td>${r.status === 'succeeded' ? 'finished' : 'stopped'}</td><td class="n">${num(c.real, 0)} of ${num(c.sim, 0)}</td><td class="n">${num(c.matched, 0)} of ${num(c.real, 0)}</td><td class="n">${mmss(t.actual_motion)}</td><td class="n">${mmss(t.predicted_motion)}</td><td>${esc(foot)}</td></tr>`; }).join('') + '</tbody>';
 }
 function tabs() {

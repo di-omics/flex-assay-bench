@@ -19,15 +19,15 @@ commands.
 
 The deck, labware and wells come from Opentrons' definitions and the labware offsets stored on the
 robot. Each step shows the well, volume, height above the well bottom, flow rate, push-out and tips,
-how long it took on the Flex and a model time; for the filmed runs, also where it falls in the
-footage. Wells fill with dye and water as the run goes.
+how long it took on the Flex and a model time; for the filmed runs, also its time in the
+full-length camera recordings. Wells fill with dye and water as the run goes.
 
 ## The story in 5 steps
 
 1. The twin came first: a 3D twin of the Flex (`twin/`) and the plan with each protocol simulated
    (`operator-plan/`), public about 30 minutes before the first run's first command.
 2. Then the real Flex: 9 dye and water runs of 4 protocols from 3:40 PM to 7:10 PM. No cells,
-   peptides or assay reagents were used, and nothing was read out. One clean pass of all 4 is about
+   peptides or assay reagents were used, and nothing was read out. A clean pass of all 4 is about
    84 minutes of robot time, before the incubations a real assay adds.
 3. The gap was in the plan: every logged command matched the simulation of the file that ran; the
    plates, the heights and the mixing had to change. IP-One took 5 runs (3 stopped early, 2
