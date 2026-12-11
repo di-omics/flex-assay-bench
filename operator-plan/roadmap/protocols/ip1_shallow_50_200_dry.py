@@ -1,6 +1,6 @@
 """Camera-only deck rehearsal for an IP-One deep-stock to shallow-plate layout.
 
-Place full 50 µL Flex filter-tip racks in A1 and A2 and one full 200 µL
+Place full 50 \u00b5L Flex filter-tip racks in A1 and A2 and one full 200 \u00b5L
 Flex filter-tip rack in C1. Keep B1 empty. Load empty, unlidded vessels. Match the shallow-plate selection to the label
 on both the C2 dilution plate and B2 assay plate. The optional B3 standards
 plate uses the same definition. The Flex homes on startup and takes one deck
@@ -27,8 +27,8 @@ def add_parameters(parameters):
         display_name="Shallow plate type",
         description="Match the printed plate label for C2, B2, and optional B3.",
         choices=[
-            {"display_name": "NEST 200 µL flat", "value": "nest200"},
-            {"display_name": "Corning 360 µL flat", "value": "corning360"},
+            {"display_name": "NEST 200 \u00b5L flat", "value": "nest200"},
+            {"display_name": "Corning 360 \u00b5L flat", "value": "corning360"},
         ],
         default="nest200",
     )

@@ -1,18 +1,18 @@
 """Four Flex water rehearsals for cAMP and beta-arrestin, one profile per start.
 
 Use water and dilute food dye only. This models volume transfer and plate
-handoff. Use two identical NEST 200 or Corning 360 µL flat plates in C2
+handoff. Use two identical NEST 200 or Corning 360 \u00b5L flat plates in C2
 (dilution) and B2 (assay). Select their matching geometry at setup. Use
 a NEST 2 mL deep plate at D1, a NEST 12 x 15 mL reservoir at D2, Flex
-50 µL filter tip racks at A1/A2, a 200 µL filter rack at C1, left Flex
+50 \u00b5L filter tip racks at A1/A2, a 200 \u00b5L filter rack at C1, left Flex
 8-channel 1000 and A3 trash. Begin each start with full fresh racks.
 
-cAMP Gs, cAMP Gi, and beta-arrestin day 2 require 500 µL dilute dye per
+cAMP Gs, cAMP Gi, and beta-arrestin day 2 require 500 \u00b5L dilute dye per
 D1 A1:H1 well. Leave D1 A2:H2 empty for discarded terminal aliquots.
 C2 starts empty. D2 trough A2 needs 10 mL water for the serial dilution.
 B2 starts empty for either cAMP profile and beta day 1. For beta day 2
 return the same labeled B2 plate, upright in the same orientation, with
-100 µL per well from day 1. Log both run IDs against the same plate ID.
+100 \u00b5L per well from day 1. Log both run IDs against the same plate ID.
 
 Additional D2 water loads by profile (every quantity is per trough):
   cAMP Gs: A3 5 mL, A4 5 mL, A5 5 mL.
@@ -21,11 +21,11 @@ Additional D2 water loads by profile (every quantity is per trough):
   Beta day 2: A4 8 mL.
 
 C2 columns 1 through 11 are 11 threefold doses; column 12 is water.
-B2 Gs uses 25 µL cell surrogate + 25 µL dose + 25 µL each acceptor and
-donor surrogate. Gi uses 25 µL cell surrogate + 20 µL dose + 5 µL
-forskolin surrogate + 25 µL each donor and acceptor surrogate, in that
-order. Both end at 100 µL. Beta day 1 seeds 100 µL water; day 2 adds 10
-µL dose and 55 µL detection surrogate (two equal strokes) for 165 µL.
+B2 Gs uses 25 \u00b5L cell surrogate + 25 \u00b5L dose + 25 \u00b5L each acceptor and
+donor surrogate. Gi uses 25 \u00b5L cell surrogate + 20 \u00b5L dose + 5 \u00b5L
+forskolin surrogate + 25 \u00b5L each donor and acceptor surrogate, in that
+order. Both end at 100 \u00b5L. Beta day 1 seeds 100 \u00b5L water; day 2 adds 10
+\u00b5L dose and 55 \u00b5L detection surrogate (two equal strokes) for 165 \u00b5L.
 The dry-wall assay dispenses provide the only mixing in B2.
 
 The original cAMP templates use 10 nonzero doses, vehicle and donor-only

@@ -29,8 +29,8 @@ PROFILES = (
     ("ip1", "IP-One", IP1, {"shallow_plate": "nest200"}),
     ("camp_gs", "cAMP Gs", GPCR, {"shallow_plate": "nest200", "profile": "camp_gs"}),
     ("camp_gi", "cAMP Gi", GPCR, {"shallow_plate": "nest200", "profile": "camp_gi"}),
-    ("barr_day1", "β-arrestin · day 1", GPCR, {"shallow_plate": "nest200", "profile": "barr_day1"}),
-    ("barr_day2", "β-arrestin · day 2", GPCR, {"shallow_plate": "nest200", "profile": "barr_day2"}),
+    ("barr_day1", "\u03b2-arrestin \u00b7 day 1", GPCR, {"shallow_plate": "nest200", "profile": "barr_day1"}),
+    ("barr_day2", "\u03b2-arrestin \u00b7 day 2", GPCR, {"shallow_plate": "nest200", "profile": "barr_day2"}),
     ("plasma", "Plasma stability", STABILITY, {"matrix": "Plasma", "published_timing": False, "interval_minutes": 1}),
     ("gastric", "Gastric stability", STABILITY, {"matrix": "Gastric", "published_timing": False, "interval_minutes": 1}),
     ("intestinal", "Intestinal stability", STABILITY, {"matrix": "Intestinal", "published_timing": False, "interval_minutes": 1}),
@@ -58,13 +58,13 @@ def stage_label(message):
             return label
     dose = re.fullmatch(r"Dose (\d{1,2}) \| reciprocal dilution (\d+)\.", message)
     if dose:
-        return f"Dose {dose[1]} · 1/{dose[2]} stock"
+        return f"Dose {dose[1]} \u00b7 1/{dose[2]} stock"
     sample = re.fullmatch(r"(Plasma|Gastric|Intestinal) \| target (\d+) min \| column (\d{1,2})", message)
     if sample:
-        return f"{sample[1]} · {sample[2]} min target · column {sample[3]}"
-    reagent = re.fullmatch(r"Assay surrogate addition \| D2 (A[234]) \| (\d+) µL per well\.", message)
+        return f"{sample[1]} \u00b7 {sample[2]} min target \u00b7 column {sample[3]}"
+    reagent = re.fullmatch(r"Assay surrogate addition \| D2 (A[234]) \| (\d+) \u00b5L per well\.", message)
     if reagent:
-        return f"Assay surrogate · D2 {reagent[1]} · {reagent[2]} µL per well"
+        return f"Assay surrogate \u00b7 D2 {reagent[1]} \u00b7 {reagent[2]} \u00b5L per well"
     return "Protocol stage marker"
 
 

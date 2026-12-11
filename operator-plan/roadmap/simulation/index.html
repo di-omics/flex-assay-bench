@@ -31,10 +31,10 @@
 <div id="operation" class="op"></div><p id="stage" class="stage"></p>
 <dl id="metrics"></dl></section>
 <section class="panel well-panel" aria-labelledby="plate-title"><h2 id="plate-title">B2 plate</h2>
-<p class="subtitle" id="target">Volume per well, in µL.</p>
+<p class="subtitle" id="target">Volume per well, in &micro;L.</p>
 <div class="table-scroll" role="region" aria-label="Plate B2, scroll across all twelve columns" tabindex="0">
 <table id="plate" class="plate"><caption class="sr">Simulated volumes for eight rows by twelve columns. The bottom row gives the volume per well in each column.</caption>
-<thead><tr id="column-head"><th scope="col">Row</th></tr></thead><tbody id="wells"></tbody><tfoot><tr id="totals"><th scope="row">µL</th></tr></tfoot></table>
+<thead><tr id="column-head"><th scope="col">Row</th></tr></thead><tbody id="wells"></tbody><tfoot><tr id="totals"><th scope="row">&micro;L</th></tr></tfoot></table>
 </div>
 <p class="note">Each eight-channel transfer addresses rows A through H together. The highlighted column identifies the current B2 well address.</p></section>
 </div>
@@ -95,19 +95,19 @@
     };
     const unit = (x, suffix) => typeof x === 'number' && Number.isFinite(x) ? format(x) + ' ' + suffix : undefined;
     if (event) {
-      metric('Slot and well', [event.slot,event.well].filter(Boolean).join(' · '));
-      metric(event.op === 'loadLiquid' ? 'Manual preload in well or trough' : 'Liquid per nozzle', unit(event.volume,'µL')); metric('Air push-out',unit(event.push,'µL'));
+      metric('Slot and well', [event.slot,event.well].filter(Boolean).join(' \u00b7 '));
+      metric(event.op === 'loadLiquid' ? 'Manual preload in well or trough' : 'Liquid per nozzle', unit(event.volume,'\u00b5L')); metric('Air push-out',unit(event.push,'\u00b5L'));
       metric('Height above bottom',unit(event.height,'mm'));
-      metric('Tip capacity',typeof event.tip === 'number' ? unit(event.tip,'µL') : event.tip);
+      metric('Tip capacity',typeof event.tip === 'number' ? unit(event.tip,'\u00b5L') : event.tip);
       metric(event.op === 'waitForTasks' ? 'Scheduled sample offset' : 'Timer setting',unit(event.seconds,'s'));
     }
-    byId('target').textContent = col < 0 ? 'Volume per well, in µL.' : 'Current B2 column ' + (col + 1) + '. Volume per well, in µL.';
+    byId('target').textContent = col < 0 ? 'Volume per well, in \u00b5L.' : 'Current B2 column ' + (col + 1) + '. Volume per well, in \u00b5L.';
     columns.forEach((h, i) => {
       const active = i === col, numeric = format(v[i]); h.classList.toggle('active',active);
       totals[i].classList.toggle('active',active); totals[i].textContent = numeric;
       wellCells.forEach((row, ridx) => {
-        const {td,dot,text} = row[i], label = 'ABCDEFGH'[ridx] + (i+1) + ', ' + numeric + ' µL';
-        td.classList.toggle('active',active); td.title = label; text.textContent = numeric + ' µL';
+        const {td,dot,text} = row[i], label = 'ABCDEFGH'[ridx] + (i+1) + ', ' + numeric + ' \u00b5L';
+        td.classList.toggle('active',active); td.title = label; text.textContent = numeric + ' \u00b5L';
         dot.style.setProperty('--liquid', Math.min(100,Math.max(0,100*v[i]/scale))+'%');
       });
     });
