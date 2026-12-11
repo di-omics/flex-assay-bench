@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flex sim-to-real twins</title>
+<meta name="description" content="9 dye and water runs of 4 peptide screening protocols on an Opentrons Flex, each replayed in 3D next to its simulation. All 2,158 logged commands matched the simulation of the file that ran. A dye plate read on a plate reader comes next.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://di-omics.github.io/flex-assay-bench/sim-to-real/">
+<meta property="og:title" content="Flex sim-to-real twins: 9 dye and water runs, 2,158 of 2,158 logged commands matched their simulation">
+<meta property="og:description" content="9 dye and water runs of 4 peptide screening protocols on an Opentrons Flex, each replayed in 3D next to its simulation. All 2,158 logged commands matched the simulation of the file that ran. A dye plate read on a plate reader comes next.">
+<meta property="og:image" content="https://di-omics.github.io/flex-assay-bench/sim-to-real/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="627">
+<meta property="og:image:alt" content="A 3D twin of the Opentrons Flex deck at a dispense step, with the step's volume, height and timing beside it.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://di-omics.github.io/flex-assay-bench/sim-to-real/preview.png">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e0f11);--ink:light-dark(#141516,#ebecee);--mute:light-dark(#686c72,#9ca0a7);--rule:light-dark(#e3e5e8,#2a2d31);--panel:light-dark(#f5f6f7,#17191c);--dye:light-dark(#76449c,#b892d8);--water:light-dark(#3f86bd,#85bde4)}
 :root[data-theme=light]{color-scheme:light}
@@ -17,6 +28,15 @@ h1{font-weight:300;font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spac
 h2{font-weight:300;font-size:clamp(24px,2.6vw,30px);line-height:1.15;letter-spacing:-.01em;margin:0 0 14px;text-wrap:balance}
 p{margin:0}
 .lede{max-width:70ch}
+.story{list-style:none;margin:30px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:22px 28px;counter-reset:step}
+.story li{border-top:1px solid var(--rule);padding-top:12px;font-size:15px;counter-increment:step}
+.story li::before{content:counter(step);display:block;color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}
+.story h2{font-size:22px;margin:2px 0 6px}
+.story a,#last-mile a{color:var(--water);text-underline-offset:3px}
+.footage{margin:18px 0 0}
+.footage[hidden]{display:none}
+.footage video{display:block;width:100%;height:auto;background:#000;border-radius:6px}
+.footage figcaption{font-size:13px;color:var(--mute);margin-top:6px}
 .assay-guide{margin-bottom:18px;display:grid;grid-template-columns:1.35fr 1fr;gap:14px 40px}
 .assay-guide h2,.plate-title{font-size:clamp(21px,2.3vw,28px);margin:0 0 6px}
 .assay-guide p,.plate-guide,.case-copy p{max-width:76ch}
@@ -116,14 +136,21 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--rule)}
 </head>
 <body>
 <header class="band"><div class="wrap">
-<h1>Can a Flex run the liquid handling for a GPCR peptide screen in one afternoon?</h1>
-<p class="lede">We started with an 11-point dose series for IP-One, cAMP Gs and beta-arrestin recruitment. The first IP-One attempt started at 3:40 p.m. A corrected IP-One protocol finished 71 minutes later. By 6:53 p.m., the Flex had completed the liquid-handling rehearsals for all three. Choose a protocol below to follow a transfer from simulation to its well on the real deck.</p>
+<h1>Can a Flex run the liquid handling for a GPCR peptide screen in 1 afternoon?</h1>
+<p class="lede">A GPCR peptide screen starts with receptor signaling (IP-One, cAMP, beta-arrestin), then stability for the best candidates. I simulated the liquid handling for those assays, then ran 4 of the 7 protocols on a real Opentrons Flex in a space with no wet lab, so dye and water stood in for peptides, cells and reagents. The second question: how fast does a simulated protocol become a real run?</p>
+<ol class="story" aria-label="The story in 5 steps">
+<li><h2>The twin came first</h2><p>I built a <a href="../twin/">3D twin of the Flex</a> that replays a protocol file as the Opentrons simulator runs it. The <a href="../operator-plan/">plan for this campaign</a>, with each protocol simulated, was public about 30 minutes before the first run's first command.</p></li>
+<li><h2>Then the real Flex</h2><p>From 3:40 PM to 7:10 PM the Flex logged 9 runs of 4 protocols with dye and water: IP-One, cAMP Gs, beta-arrestin and plasma stability. The 5 filmed runs were started from Python through PyLabRobot, with no click in the Opentrons App. One clean pass of all 4 is about 84 minutes of robot time, before the incubations a real assay adds. cAMP Gi and the gastric and intestinal stability protocols stayed in simulation.</p></li>
+<li><h2>The gap was in my plan</h2><p>All 2,158 commands in the Flex's logs matched the simulation of the file that ran. I changed the plates, the heights and the mixing. IP-One took 5 runs: 3 stopped early and 2 finished, the first of them 71 minutes after the first start. cAMP Gs then started about 7 minutes after its simulation finished, and the last 4 runs all finished.</p></li>
+<li><h2>The real runs tuned the twin</h2><p>The twin's time model is now fitted on the robot's own logs. On runs it did not see, it predicts each finished run's motion time within 13%. The settings that worked also drive the twins of the 2 stability protocols that have not run yet.</p></li>
+<li><h2>The last mile is the liquid</h2><p>The logs show what the robot did and when, not how much liquid reached each well. Next: <a href="#last-mile">rhodamine B and a plate reader</a>, so the twin's liquid model and the RL policy that picks the pipetting settings can be tuned on measured plates.</p></li>
+</ol>
 </div></header>
 <nav class="band" aria-label="Protocols"><div class="wrap tabs" id="tabs" role="tablist"></div></nav>
 <main>
 <section class="band" id="twin" aria-label="Twin"><div class="wrap">
 <div class="assay-guide"><div><p class="guide-status" id="guide-status"></p><h2 id="guide-question"></h2><p id="guide-answer"></p></div>
-<div><h2>Biological readout</h2><p id="guide-readout"></p><a id="guide-method" class="method"></a></div></div>
+<div><h2>Readout in the real assay (not run here)</h2><p id="guide-readout"></p><a id="guide-method" class="method"></a></div></div>
 <div class="chips" id="chips"></div>
 <div class="stage">
 <div>
@@ -140,24 +167,21 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--rule)}
 <label><input type="checkbox" id="skip" checked> Skip waits</label>
 <span class="clock" id="clock"></span>
 </div>
-<label class="cue-pick">Jump to an assay step <select id="assay-jump"></select></label>
+<label class="cue-pick">Jump to a protocol step <select id="assay-jump"></select></label>
 <p class="hint">Drag to turn the deck; Ctrl and scroll, or the buttons, to zoom. Arrow keys step, space plays. Barcode: violet dispenses, blue aspirates, grey pauses.</p>
 <p class="src" id="src"></p>
+<figure class="footage" id="footage" hidden><video id="vid" muted playsinline preload="metadata" controls aria-label="Footage of this run on the Flex"></video>
+<figcaption>The same run on the real Flex, at 8&times; with still stretches cut. Left: the Flex's deck camera. Right: a GoPro at deck level. Press play and the twin follows the footage; move the twin and the footage follows. Timing is approximate.</figcaption></figure>
 </div>
 <aside class="card" id="card" aria-live="polite"></aside>
 </div>
 <h2 class="plate-title">Plate map</h2><p class="plate-guide" id="plate-guide"></p>
 <div class="maps" id="maps"></div>
-<p class="key">Dot size follows commanded volume. Blue indicates water and violet indicates dye on a log scale. Outlines mark wells under the eight tips. The map assumes ideal mixing and complete delivery.</p>
-</div></section>
-<section class="band"><div class="wrap"><h2>How quickly did the simulation transfer to the bench?</h2>
-<p class="lede">The filmed cAMP Gs rehearsal started about 6 minutes 33 seconds after its matching local simulation finished. The physical run finished about 33 minutes after simulation. Both used the same protocol file and settings. These intervals compare the computer and robot clocks, whose offset was not independently checked.</p>
-<p class="lede">The Flex logs give us a hardware clock. From the first IP-One start to the end of beta-arrestin dosing was 3 hours 13 minutes, including pauses, retries and deck changes. The shortened plasma stability rehearsal finished at 7:10 p.m., 3 hours 30 minutes after the first start. Protocol development and simulation began earlier.</p>
-<p class="lede">For the next assay, start the clock when the simulation and plate map are ready. Record the first physical attempt, the first completed run and the first plate that passes an independent measurement. Save the parameter changes and video with each attempt. That gives us a repeatable measure of how long it takes to turn a simulation into usable data.</p>
+<p class="key">Dot size: the volume the commands put in the well. Color: light blue for water to the dye's own color by dye fraction on a log scale, from undiluted to 1 in 100,000 (violet on the GPCR tabs, darker blue on the stability tabs). On the stability tabs, row H is the separately prepared dye reference: it is drawn navy and not counted as dye. Outlined: the wells under the 8 tips at this step. The map assumes complete mixing and full delivery of every commanded volume.</p>
 </div></section>
 <section class="band"><div class="wrap"><h2>Where this fits in a peptide screen</h2><div class="case-copy">
-<div><h3>From a designed sequence to a shortlist</h3><p>After synthesis, a peptide designed for a GPCR can enter an 11-point concentration series. Select a pathway the receptor couples to and include a known agonist and vehicle. Compare functional potency (EC50) and maximal response (Emax) with the reference. Direct binding or receptor occupancy needs a separate measurement.</p></div>
-<div><h3>From a shortlist to stability</h3><p>For promising peptides, measure how much intact parent remains over time in plasma. Gastric and intestinal stability also matter if oral delivery is the goal. This rehearsal used dye. We collected no cell-response, plate-reader or LC-MS measurements, so candidate ranking and biological validation remain open.</p></div>
+<div><h3>From a designed sequence to a shortlist</h3><p>In a real screen, each synthesized peptide goes into an 11-point concentration series on cells with the receptor, next to a known agonist and a vehicle control. The readout gives potency (EC50) and maximal response (Emax) against that reference. Binding and receptor occupancy need a separate measurement.</p></div>
+<div><h3>From a shortlist to stability</h3><p>The peptides that pass are then checked for how much intact peptide is left over time in plasma, and in gastric and intestinal fluid if the goal is an oral drug. These runs used dye and water only, so nothing here ranks or tests a peptide.</p></div>
 </div></div></section>
 <section class="band"><div class="wrap">
 <h2>From plan to Flex: what changed</h2>
@@ -172,8 +196,8 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--rule)}
 </div></section>
 <section class="band"><div class="wrap">
 <h2>All runs on the Flex</h2>
-<div class="case-copy"><div><h3>How the five paired-camera stages ran</h3><p>I loaded the deck and liquids and confirmed readiness. Python used PyLabRobot's HTTP connection to start and resume native Opentrons protocols. The Flex Protocol Engine executed the transfers. Those launches ran without a click in the Opentrons App.</p></div>
-<div><h3>What the cameras captured</h3><p>The deck camera recorded seven starts. Five stages also have a GoPro view. The private 8&times; edit aligns the two views by pipette motion, trims quiet intervals and retains a frame for every pipetting and tip-handling command in those stages. Video documents execution. Delivered volumes still need an independent measurement.</p></div></div><br>
+<div class="case-copy"><div><h3>How the 5 filmed runs were started</h3><p>I loaded the deck and the liquids by hand. Each run was then started and resumed from a Python script through PyLabRobot's connection to the Flex's HTTP API, with no click in the Opentrons App. The files were ordinary Opentrons protocols, and the Flex's own engine ran every command. That script is not in this repo; the repo's own plr_flex runner is still untested on hardware.</p></div>
+<div><h3>What the cameras show</h3><p>The Flex's deck camera recorded 7 runs, and 5 of them also have a GoPro view. The clips under the twin are those 5 at 8&times;, with still stretches cut and the 2 views lined up by pipette motion. Video shows that the steps ran, not how much liquid moved.</p></div></div><br>
 <div class="figs" id="figs"></div>
 <div class="scroll"><table class="runs" id="runs"></table></div>
 <p class="sub" id="timing" style="margin-top:14px"></p>
@@ -182,14 +206,26 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--rule)}
 <div><h2>What a simulation cannot see</h2><ul>
 <li>Time. The engine's analysis has no clock. Model times here are fitted on the other runs, per command type: seconds = a + b &times; plunger time + c &times; distance moved + d &times; plunger-reset lift.</li>
 <li>The head's path. Simulation and log both hold target positions only. The twin draws straight moves at a safe height, plus the lift to the well top that a push-out forces before the next aspirate.</li>
-<li>The liquid. The traces specify requested volumes. Quantitative verification would require an independent readout, for example a dye plate read against known standards.</li>
+<li>The liquid. Simulation and log both record the volume each command asked for, not the volume delivered. No volume was measured; that takes a dye plate read against a standard curve.</li>
 </ul></div>
 <div><h2>Caveats</h2><ul>
 <li>Positions come from the Opentrons deck and labware definitions plus the offsets stored on the robot. The calibration probe would not seat, so no fresh position check was run.</li>
 <li>Liquid levels assume flat-bottomed wells and full delivery of each requested volume.</li>
-<li>Footage times: deck camera time is the command's start minus the recording's start; GoPro time adds a hand-aligned offset, with its uncertainty.</li>
+<li>Footage times: deck camera time is the command's start minus the recording's start; GoPro time adds an offset fitted by matching pipette motion in the 2 views, good to about 1 to 2.5 s.</li>
 <li>Gastric and intestinal never ran: their twins simulate the corrected plasma file with the matrix switched. cAMP Gi has only the published plan.</li>
+<li>The 7 minutes from simulation to the cAMP Gs start compare the laptop's clock with the robot's. Their offset was not checked.</li>
 </ul></div>
+</div></section>
+<section class="band" id="last-mile"><div class="wrap">
+<h2>The last mile: liquid QC</h2>
+<p class="sub">Commands and video show that each step ran. They do not measure volume. That takes 1 more run.</p>
+<ul class="notes">
+<li>What it takes: the same protocol files with rhodamine B as the dye, a plate reader, and standards made by hand in the same plate type and final volume. Each well's signal becomes an amount of dye. That is a delivered volume only where 1 dyed transfer of known concentration went into the well; water-only additions need a dyed pass of their own or a weighed plate.</li>
+<li>What it gives: each well's deviation from its expected dye amount, the CV across the 8 channels in each column, and how closely the 11-point, threefold IP-One series follows its curve over the levels the reader can quantify. The series spans 59,049-fold, so its ends need a second gain or dye concentration.</li>
+<li>Where the twin comes in: it already works out the volume and dye fraction each well should hold after every step, so every measured well has a number to meet.</li>
+<li>The <a href="https://github.com/di-omics/flex-assay-bench/blob/main/docs/rl_bridge.md">RL policy</a> that picks the pipetting settings has trained only inside the twin. It is retrained once the twin's liquid model is fitted on those plates, then tested in paired runs on the robot.</li>
+</ul>
+<p class="sub">The aim for every new assay: tune it in simulation, run it once on the robot, confirm it on the plate reader.</p>
 </div></section>
 </main>
 <footer class="band"><div class="wrap" id="foot">Built from the robot's run logs, the protocol files that ran and the published plan, simulated with the Opentrons engine.</div></footer>
@@ -211,18 +247,18 @@ const METHODS = {
   ip1: ['Revvity IP-One Gq manual', 'https://resources.revvity.com/pdfs/rvty_ls_manual_62IPAPEB-62IPAPEC-62IPAPEJ.pdf'],
   camp_gs: ['Revvity cAMP Gs manual', 'https://resources.revvity.com/pdfs/rvty_ls_manual_62AM4PEB-62AM4PEC-62AM4PEJ.pdf'],
   camp_gi: ['Revvity cAMP Gi manual', 'https://resources.revvity.com/pdfs/rvty_ls_manual_62AM9PEB-62AM9PEC-62AM9PEJ.pdf'],
-  barr: ['DiscoverX recruitment assay', 'https://www.discoverx.com/use-of-automated-functional-cell-based-bioassays'],
+  barr: ['PathHunter beta-arrestin manual', 'https://www.cosmobio.co.jp/product/uploads/document/DRX_70-255-PathHunter-eXpress-Beta-Arrestin-Human-and-Ortholog-Assay_REV6_1.pdf'],
   plasma: ['NCATS guide to stability measurements', 'https://www.ncbi.nlm.nih.gov/books/NBK326710/'],
-  gut: ['Published peptide stability study', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11062899/']
+  gut: ['Simulated gastric and intestinal fluid method (DF5 study, section 4.11)', 'https://doi.org/10.3390/ijms24031977']
 };
 const ASSAYS = {
-  ip1: ['Does the peptide activate Gq signaling?', 'Cells accumulate inositol monophosphate (IP1) downstream of Gq and phospholipase C. In the rehearsal, the robot dosed wells with dye and added water in place of cells and detection reagents.', 'A competitive time-resolved fluorescence assay measures IP1. Run a concentration series with controls to estimate functional potency and maximal response.'],
-  camp_gs: ['Does the peptide raise cellular cAMP?', 'Activating a Gs-coupled receptor stimulates adenylyl cyclase. Here the Flex rehearsed adding cells, compound and detection reagents with water and dye.', 'A calibrated competitive fluorescence assay measures intracellular cAMP. A rise across the dose series can support Gs agonist activity.'],
-  camp_gi: ['Does the peptide suppress stimulated cAMP?', 'Gi inhibits adenylyl cyclase. The simulated protocol includes a separate addition representing forskolin, which raises cAMP so inhibition can be observed.', 'Measure cAMP relative to forskolin-stimulated and basal controls in a biological experiment. This session simulated the Gi workflow.'],
-  barr: ['Does the receptor recruit beta-arrestin?', 'This complements the G-protein readouts. The biological assay seeds reporter cells before dosing. On the Flex the two dye-rehearsal stages ran back to back using the same labeled assay plate.', 'Recruitment brings two reporter fragments together. Adding substrate produces a luminescent signal that can be compared across doses.'],
-  plasma: ['How long does intact peptide persist in plasma?', 'The plate workflow starts a timed reaction and transfers samples into prefilled collection wells. Here water represented plasma and quench, and dye represented the peptide.', 'LC-MS measures intact parent relative to time zero. With adequate sampling and suitable kinetics, the time course can support a plasma stability half-life.'],
-  gastric: ['Would the peptide survive gastric conditions?', 'For an oral candidate, sample a peptide in simulated gastric fluid at defined times and collect it for analysis. Only the liquid-handling simulation was run for this matrix.', 'Quantify intact parent across time under the specified acidic and enzyme conditions. This is a stability measurement.'],
-  intestinal: ['Would the peptide survive intestinal conditions?', 'For an oral candidate, sample a peptide in simulated intestinal fluid under the chosen pH and enzyme conditions. This matrix stayed in simulation.', 'Quantify the fraction of intact parent remaining over time. Intestinal permeability and absorption require separate experiments.']
+  ip1: ['Does the peptide activate Gq signaling?', 'Cells accumulate inositol monophosphate (IP1) downstream of Gq and phospholipase C. In the rehearsal, the robot dosed wells with dye and added water in place of cells and detection reagents.', 'In the real assay, a competitive time-resolved fluorescence readout measures IP1 across the concentration series, which gives potency and maximal response against the controls.'],
+  camp_gs: ['Does the peptide raise cellular cAMP?', 'Activating a Gs-coupled receptor stimulates adenylyl cyclase. Here the Flex ran the cell, compound and detection additions with water and dye only: water in place of cells and detection reagents, dye in place of the compound.', 'In the real assay, a calibrated competitive fluorescence readout measures intracellular cAMP. A rise across the dose series can support Gs agonist activity.'],
+  camp_gi: ['Does the peptide suppress stimulated cAMP?', 'Gi inhibits adenylyl cyclase. The simulated protocol includes a separate addition representing forskolin, which raises cAMP so inhibition can be observed.', 'The real assay measures cAMP against forskolin-stimulated and basal controls. This protocol was simulated only.'],
+  barr: ['Does the receptor recruit beta-arrestin?', 'Beta-arrestin recruitment is a second signal next to the G-protein assays. The real assay seeds reporter cells before dosing. On the Flex the 2 stages ran back to back with dye and water, on the same plate.', 'Recruitment brings 2 reporter fragments together. In the real assay, adding substrate gives a luminescent signal that is compared across doses.'],
+  plasma: ['How long does intact peptide persist in plasma?', 'The plate workflow starts a timed reaction and transfers samples into prefilled collection wells. Here water represented plasma and quench, and dye represented the peptide.', 'In the real assay, LC-MS measures the intact peptide left at each time against time zero, which can give a half-life in plasma.'],
+  gastric: ['Would the peptide survive gastric conditions?', 'For an oral candidate, the peptide is sampled from simulated gastric fluid at set times and collected for analysis. This protocol was simulated only.', 'The real assay quantifies the intact peptide over time under the acidic and enzyme conditions.'],
+  intestinal: ['Would the peptide survive intestinal conditions?', 'For an oral candidate, the peptide is sampled from simulated intestinal fluid at the chosen pH and enzyme conditions. This protocol was simulated only.', 'The real assay quantifies the fraction of intact peptide left over time. Permeability and absorption need separate experiments.']
 };
 function assayGuide(r) {
   const id=wf.id, [question, answer, readout]=ASSAYS[id], method=METHODS[id] || METHODS.gut;
@@ -230,11 +266,11 @@ function assayGuide(r) {
   $('#guide-readout').textContent=readout;
   $('#guide-method').textContent=method[0]; $('#guide-method').href=method[1];
   $('#guide-status').textContent=r.kind==='flex'
-    ? (r.status==='succeeded' ? 'Recorded on the Flex' : 'Recorded on the Flex / stopped early')
-    : (r.kind==='plan' ? 'Published plan / simulation' : 'Corrected file / simulation');
+    ? (r.status==='succeeded' ? 'Flex run, dye and water only. The real assay asks:' : 'Flex run, dye and water only, stopped early. The real assay asks:')
+    : (r.kind==='plan' ? 'Published plan, simulated. The real assay asks:' : 'Corrected file, simulated. The real assay asks:');
   const block={plasma:'1 to 4',gastric:'5 to 8',intestinal:'9 to 12'}[id];
   $('#plate-guide').textContent=block
-    ? 'C2 holds the reaction and spike wells. In B2, columns '+block+' collect the four target times in order. Rows A to F carry the dye samples, G is the water blank and H holds the reference.'
+    ? 'C2 holds the reaction and spike wells. In B2, columns '+block+' collect the 4 target times in order. Rows A to F carry the dye samples, G is the water blank and H holds the reference.'
     : (r.key==='plan-barr_day1'||r.variant==='day 1')
       ? 'Stage 1 fills B2 columns 1 through 12 with water representing the cell suspension. The same labeled plate continues to the dose stage.'
       : 'D1 holds the mock stock. C2 columns 1 through 11 carry the threefold series, from stock to 1/59,049, and column 12 holds vehicle. B2 receives the corresponding doses across rows A through H.';
@@ -258,13 +294,13 @@ const NAMES = {aspirate: 'Aspirate', dispense: 'Dispense', pickUpTip: 'Pick up t
 const NOTES = {
   ip1: c => [
     'The plan simulated NEST 96-well 200 \u00b5L plates. The Flex ran Corning 96-well 360 \u00b5L flat plates, with labware versions pinned to the offsets already stored on the robot: the calibration probe would not seat, so there was no fresh position check.',
-    'Heights changed from run to run; the two finished v2 runs set them in the run settings. Every value is in the table.',
-    `Mixing. v1 pushed air out at the end of every mixing stroke, and after a push-out the head has to lift out of the well and reset its plunger before it can aspirate again: ${c.p1} lifts in the full file. v2 mixes at one height and pushes out only on the last stroke: ${c.p2} lifts. At the same volume and flow rate, the median aspirate in the dilution plate fell from ${c.v1} s in v1 to ${c.v2} s in v2${c.lift ? `; fitted on all the logs, each lift costs about ${c.lift} s` : ''}.`,
+    'The first 2 runs kept the heights of the plan. The 2 finished v2 runs set new ones in the run settings, and the stopped 0.5 mm run had its own. Every value is in the table.',
+    `Mixing. v1 pushed air out at the end of every mixing stroke, and after a push-out the head has to lift out of the well and reset its plunger before it can aspirate again: ${c.p1} lifts in the full file. v2 mixes at 1 height and pushes out only on the last stroke: ${c.p2} lifts. At the same volume and flow rate, the median aspirate in the dilution plate fell from ${c.v1} s in v1 to ${c.v2} s in v2${c.lift ? `; fitted on all the logs, each lift costs about ${c.lift} s` : ''}.`,
     'From v2 on, the run pauses before the first tip pickup so the dye stock can be filled off deck and reseated.',
-    'One run tried the B2 dispense at 0.5 mm above the bottom with fresh tips. It was stopped at that pause, before any liquid moved.'],
-  camp_gs: () => ['Ran once, to completion, on Corning plates with the heights and mixing of the IP-One v2 runs.'],
-  barr: () => ['Day 1 (one column of tips, 12 transfers into B2) and day 2 ran back to back from one corrected file on Corning plates.'],
-  plasma: c => ['The quick plasma rehearsal used a Corning collection plate in B2. Both the plan and recorded file targeted 0, 1, 2 and 4 minutes.',
+    'The 4th run tried the B2 dispense at 0.5 mm above the bottom with fresh tips. It was stopped at that pause, before any liquid moved.'],
+  camp_gs: () => ['Ran once, to completion, on Corning plates with the heights and mixing of the 2 finished IP-One v2 runs.'],
+  barr: () => ['Day 1 (1 column of tips, 12 transfers into B2) and day 2 ran back to back from 1 corrected file on Corning plates.'],
+  plasma: c => ['The quick plasma rehearsal used a Corning collection plate in B2. Both the plan and the file that ran targeted 0, 1, 2 and 4 minutes.',
     `In the plan, ${c.pp} push-outs came right before another aspirate in the same well; the corrected file has ${c.pr}.`],
   camp_gi: () => ['Not run on the Flex: this twin is the published plan\'s simulation only. Corrected Corning files with a Gi profile were written but never ran.'],
   gastric: () => ['Not run on the Flex. This twin simulates the corrected plasma file with the plasma run\'s settings and the matrix set to gastric.'],
@@ -624,6 +660,8 @@ function drawStrip() {
 function figures() {
   const runs = Object.values(REC).filter(r => r.kind === 'flex');
   const ran = runs.reduce((n, r) => n + r.compare.real, 0), same = runs.reduce((n, r) => n + r.compare.matched, 0);
+  const MOVES = new Set(['home', 'pickUpTip', 'dropTip', 'aspirate', 'dispense']);
+  const moved = runs.reduce((n, r) => n + r.steps.filter(s => MOVES.has(s.o) && s.st !== 'not run' && s.t && s.t[0] != null).length, 0);
   const fin = runs.filter(r => r.status === 'succeeded');
   const pip = runs.reduce((n, r) => n + r.steps.filter(s => PIP.has(s.o) && s.st === 'succeeded').length, 0);
   const worst = Math.ceil(100 * Math.max(...fin.map(r => Math.abs(r.timing.predicted_motion / r.timing.actual_motion - 1))));
@@ -635,7 +673,7 @@ function figures() {
     [wfRan + ' of ' + META.workflows.length, `protocols run; ${META.workflows.length - wfRan} simulated only`],
     ['within ' + worst + '%', 'motion time of each finished run, predicted']
   ].map(([b, s]) => `<div><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
-  $('#finding').textContent = `${num(same, 0)} of ${num(ran, 0)} logged commands matched the simulation of the file and settings the Flex received. This compares command definitions, including commands interrupted when a run stopped. The changes below show how the files evolved on the bench.`;
+  $('#finding').textContent = `${num(same, 0)} of ${num(ran, 0)} logged commands matched the simulation of the file and settings the Flex received. ${num(moved, 0)} of them move the robot (home, tip pickup and return, aspirate, dispense); the other ${num(ran - moved, 0)} are setup declarations, comments, pauses and timers. This compares command definitions, including commands interrupted when a run stopped. The notes below list what I changed from run to run.`;
   const lift = META.time_model && META.time_model.aspirate && META.time_model.aspirate.coef[3];
   $('#timing').textContent = `Model times are fitted per command type on the other runs, leaving each run out of its own fit: seconds = a + b \u00d7 plunger time + c \u00d7 distance moved + d \u00d7 plunger-reset lift. Every finished run lands within ${worst}% of its logged motion time` + (lift ? `, and a plunger-reset lift costs about ${num(lift, 1)} s.` : '.');
 }
@@ -764,6 +802,45 @@ function maps(cur) {
   }).join('');
 }
 function updPlay() { const b = $('#play'); b.innerHTML = playing ? '&#10073;&#10073;' : '&#9654;'; b.setAttribute('aria-label', playing ? 'Pause' : 'Play'); }
+// Footage: an 8x cut per filmed run. Each pair is a stretch of run time, in seconds, that the cut keeps.
+const FOOTAGE = {
+  d1d7e4f9: ['ip-one', [[3.33,5.33],[12.33,176],[178.67,228.67],[231.33,396.67],[399.33,944],[946.67,1445],[1449.67,1458.3]]],
+  f1dc06db: ['camp-gs', [[19.33,21.33],[84.67,252.67],[255.33,928.67],[932.33,1072.67],[1076,1097],[1099.67,1121],[1123.67,1145],[1148.67,1169.67],[1172.33,1194.67],[1197.33,1568.33],[1573.33,1582.57]]],
+  '7efb8250': ['beta-arrestin-day-1', [[38,242],[246.33,257.87]]],
+  '7b869944': ['beta-arrestin-day-2', [[82.33,521.33],[524,566.67],[569.33,904.33],[907,1017.67],[1020.67,1361],[1365,1375.14]]],
+  d64800ed: ['plasma-stability', [[13.33,186.33],[201.67,232.67],[261.67,294],[381.67,410.33],[413.67,423.95]]]};
+const vidEl = $('#vid'), footEl = $('#footage'); let footTimer = 0;
+function clipTime(kept, t) { let sum = 0; for (const [a, b] of kept) { if (t <= a) break; sum += Math.min(t, b) - a; } return sum / 8; }
+function footage(r) {
+  const f = FOOTAGE[r.key]; footEl.hidden = !f;
+  if (!f) { vidEl.pause(); vidEl.removeAttribute('src'); delete vidEl.dataset.k; return; }
+  if (vidEl.dataset.k !== r.key) { vidEl.dataset.k = r.key; vidEl.src = 'footage/' + f[0] + '.mp4'; }
+}
+function footageSync() {
+  if (footTimer || !rec || !FOOTAGE[rec.key]) return;
+  footTimer = setTimeout(() => {
+    footTimer = 0; const f = rec && FOOTAGE[rec.key];
+    if (!f || vidEl.dataset.k !== rec.key || vidEl.readyState < 1 || !vidEl.paused) return;
+    const t = clipTime(f[1], locate(rec, T).real + (rec.camera ? rec.camera.flex_lag : 0));
+    if (Math.abs(vidEl.currentTime - t) > 0.04) vidEl.currentTime = t;
+  }, 150);
+}
+vidEl.addEventListener('loadedmetadata', footageSync);
+vidEl.addEventListener('error', () => { footEl.hidden = true; });
+vidEl.addEventListener('play', () => { playing = false; updPlay(); });
+vidEl.addEventListener('pause', () => { if (!playing && vidEl.readyState >= 1 && rec && FOOTAGE[rec.key] && vidEl.dataset.k === rec.key) { T = footageT(); dirty = true; } });
+// While the footage plays it drives the twin: clip time -> run time -> position on the twin's timeline.
+function runTime(kept, clip) { let left = clip * 8; for (const [a, b] of kept) { if (left <= b - a) return a + left; left -= b - a; } return kept[kept.length - 1][1]; }
+function timelineAt(r, real) {
+  const L = r.live; let lo = 0, hi = L.length - 1, k = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (L[m].a <= real) { k = m; lo = m + 1; } else hi = m - 1; }
+  if (k < 0) return 0;
+  const s = L[k], n = L[k + 1];
+  if (real < s.b) return s.pa + (real - s.a) / Math.max(1e-9, s.b - s.a) * (s.pb - s.pa);
+  return n && n.a > s.b ? s.pb + Math.min(1, (real - s.b) / (n.a - s.b)) * (n.pa - s.pb) : s.pb;
+}
+function footageDrives() { return !!(rec && FOOTAGE[rec.key] && vidEl.dataset.k === rec.key && !vidEl.paused && !vidEl.ended); }
+function footageT() { return Math.min(rec.total, timelineAt(rec, runTime(FOOTAGE[rec.key][1], vidEl.currentTime) - (rec.camera ? rec.camera.flex_lag : 0))); }
 function clockText(loc) {
   const last = rec.live[rec.live.length - 1], tot = last ? last.b : 0;
   return rec.kind === 'flex' ? `${clock(rec.t0s + loc.real)} \u00b7 ${mmss(loc.real)} of ${mmss(tot)}` : `Model clock ${mmss(loc.real)} of ${mmss(tot)}`;
@@ -779,7 +856,7 @@ function update(now) {
   }
   if (mapsDirty && (!playing || now - mapsAt > 150)) { maps(cur); mapsAt = now; mapsDirty = false; }
   scrubEl.value = T; curEl.style.left = (rec.total ? T / rec.total * 100 : 0) + '%';
-  clockEl.textContent = clockText(loc);
+  clockEl.textContent = clockText(loc); footageSync();
   if (R3) { const h = headAt(rec, loc); headP = h.p; placeHead(h); placeCam(); R3.render(scene, cam); }
 }
 let last = 0;
@@ -787,6 +864,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = last ? Math.min(0.1, (now - last) / 1000) : 0; last = now;
   if (playing && rec) { T = Math.min(rec.total, T + dt * speed); if (T >= rec.total) { playing = false; updPlay(); } dirty = true; }
+  if (footageDrives()) { if (playing) vidEl.pause(); else { T = footageT(); dirty = true; } }
   if (!dirty || !rec) return;
   dirty = false; update(now);
   if (mapsDirty) dirty = true;
@@ -802,7 +880,7 @@ function selectRec(key, mid) {
   prepare(rec); state = null; applied = -1; lastStep = undefined; onRow = null;
   if (R3) buildLabware(rec);
   for (const b of document.querySelectorAll('#chips button')) { b.setAttribute('aria-pressed', String(b.dataset.k === key)); if (b.dataset.k === key) b.parentElement.scrollLeft = Math.max(0, b.offsetLeft - 16); }
-  srcLine(); assayGuide(rec); assayJumps(rec); stepsTable(); drawStrip();
+  srcLine(); assayGuide(rec); assayJumps(rec); footage(rec); stepsTable(); drawStrip();
   const L = rec.live, first = L.find(s => s.o === 'pickUpTip') || L[0];
   T = first ? first.pa : 0;
   if (mid) {

@@ -1,7 +1,7 @@
-# Sim to real: the six-workflow runs on a Flex
+# Sim to real: dye and water runs from the six-workflow plan on a Flex
 
 A 3D twin of the Opentrons Flex that replays each protocol of the six-workflow plan as it was
-simulated and as it ran, command by command. Live page:
+simulated and, for the 4 that ran, as it ran, command by command. Live page:
 <https://di-omics.github.io/flex-assay-bench/sim-to-real/>
 
 Each protocol has up to three versions side by side:
@@ -12,20 +12,39 @@ Each protocol has up to three versions side by side:
 - **Flex**: the robot's own command log for the run.
 
 Select an assay to see its biological question and intended readout. Choose a transfer or mix to
-see its purpose, its rehearsal material and the affected wells. On the five paired-camera stages,
-Python used PyLabRobot's HTTP connection to start and resume native Opentrons protocols. The
-operator loaded labware and liquids. The Flex Protocol Engine executed the pipetting.
+see its purpose, its rehearsal material and the affected wells. The 5 runs filmed by both
+cameras were started and resumed from a Python script through PyLabRobot's connection to the Flex's
+HTTP API. I loaded the labware and liquids by hand, and the Flex's own engine ran the pipetting
+commands.
 
 The deck, labware and wells come from Opentrons' definitions and the labware offsets stored on the
 robot. Each step shows the well, volume, height above the well bottom, flow rate, push-out and tips,
 how long it took on the Flex and a model time; for the filmed runs, also where it falls in the
 footage. Wells fill with dye and water as the run goes.
 
+## The story in 5 steps
+
+1. The twin came first: a 3D twin of the Flex (`twin/`) and the plan with each protocol simulated
+   (`operator-plan/`), public about 30 minutes before the first run's first command.
+2. Then the real Flex: 9 dye and water runs of 4 protocols from 3:40 PM to 7:10 PM. No cells,
+   peptides or assay reagents were used, and nothing was read out. One clean pass of all 4 is about
+   84 minutes of robot time, before the incubations a real assay adds.
+3. The gap was in the plan: every logged command matched the simulation of the file that ran; the
+   plates, the heights and the mixing had to change. IP-One took 5 runs (3 stopped early, 2
+   finished), and the last 4 runs all finished.
+4. The real runs tuned the twin: its time model is fitted on the robot's logs and predicts each
+   finished run's motion time within 13% on runs it did not see.
+5. The last mile is the liquid: delivered volumes were not measured. Next: the same files with
+   rhodamine B as the dye, read on a plate reader, so the twin's liquid model and the RL policy
+   (`docs/rl_bridge.md`) can be tuned on measured plates.
+
 ## What the runs show
 
-- 9 runs of 4 protocols (IP-One, cAMP Gs, beta-arrestin, plasma stability): 6 finished and 3 were
+- 9 dye and water runs of 4 protocols (IP-One, cAMP Gs, beta-arrestin, plasma stability): 6 finished and 3 were
   stopped early. A 10th run (the plan's IP-One file) was stopped before its first command and is
   left out. cAMP Gi, gastric and intestinal stability were not run: their twins are simulations.
+  The page counts 7 protocols where the plan counts 6 workflows, because cAMP Gs and cAMP Gi have
+  separate tabs.
 - All 2,158 commands in the Flex's logs matched the engine's simulation of the file that ran,
   command for command; 3 of them were cancelled when their run was stopped. They include 1,536
   completed aspirates and dispenses.
@@ -38,8 +57,8 @@ footage. Wells fill with dye and water as the run goes.
   rates the median aspirate in the dilution plate fell from 2.9 s to 1.5 s.
 - A timing model per command type (a fixed cost, plunger time, distance moved and plunger-reset
   lifts), fitted on the other runs and never on the run it predicts, lands within 13% of each
-  finished run's motion time. A lift costs about 1.3 s. Two of the finished IP-One runs used the
-  same file, so each was predicted partly from the other.
+  finished run's motion time. A lift costs about 1.3 s. The 2 finished IP-One runs used the same
+  file and settings, so each was predicted partly from the other.
 
 ## Limits
 

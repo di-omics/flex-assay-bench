@@ -18,7 +18,7 @@
   };
   const additions = {
     ip1: {
-      A2: ['Add cell surrogate', 'Model cell addition after the dose is in the assay plate.', cells.ip1],
+      A2: ['Add cell surrogate', 'Add the 35 \u00b5L cell-volume surrogate. This rehearsal file adds it after the dose; the reference IP-One file dispenses cells first, then compound.', cells.ip1],
       A3: ['First IP-One detection addition', 'Rehearse the first HTRF detection addition.', 'Water represents the IP1-d2 acceptor stage in the reference assay.'],
       A4: ['Second IP-One detection addition', 'Rehearse the second HTRF detection addition.', 'Water represents the terbium-cryptate antibody donor stage in the reference assay.']
     },
@@ -37,7 +37,7 @@
       A3: ['Day 1 seeding surrogate', 'Prepare the B2 plate to retain for the day 2 dose stage.', cells.barr_day1]
     },
     barr_day2: {
-      A4: ['Beta-arrestin detection addition', 'Rehearse one of two detection additions per well on the retained plate.', 'Water represents the detection working solution used for the biological luminescence readout.']
+      A4: ['Beta-arrestin detection addition', 'Rehearse the single 55 \u00b5L detection addition, delivered here in 2 strokes of 27.5 \u00b5L because the file uses 50 \u00b5L tips.', 'Water represents the detection working solution used for the biological luminescence readout.']
     }
   };
 
@@ -69,7 +69,7 @@
     }
     if (a.s === 'C2' && b.s === 'C2' && src >= 1 && src <= 11) {
       if (a.w === b.w) {
-        return ['Mix dose level ' + src, 'Mix in the same wells before taking the onward aliquot.', 'This dilution column targets 1/' + (3 ** (src - 1)) + ' of the starting dye concentration.'];
+        return ['Mix dose level ' + src, 'Mix in the same wells before taking the onward aliquot.', 'This dilution column targets ' + (src === 1 ? 'the undiluted dye stock.' : '1/' + (3 ** (src - 1)) + ' of the starting dye concentration.')];
       }
       if (dst === src + 1 && dst <= 11) {
         return ['Make dose level ' + dst, 'Carry dye from column ' + src + ' into the water in column ' + dst + ' for the next threefold dilution.', 'The new nominal level is 1/' + (3 ** (dst - 1)) + ' of dye stock after mixing.'];
@@ -81,7 +81,7 @@
     if (a.s === 'C2' && b.s === 'B2' && src === dst && dst >= 1 && dst <= 12) {
       if (dst === 12) return ['Transfer vehicle control', 'Give the assay plate a zero-dye comparison in column 12.', 'Water is the mock vehicle. Biological and reader controls belong to the reference assay.'];
       const role = name === 'barr_day2' ? 'Dose the retained day 1 plate.' : 'Transfer this mock compound level to the assay plate.';
-      return ['Dose assay column ' + dst, role, 'Dye from dilution column ' + src + ', targeting 1/' + (3 ** (src - 1)) + ' of stock before the assay additions.'];
+      return ['Dose assay column ' + dst, role, 'Dye from dilution column ' + src + ', nominally ' + (src === 1 ? 'undiluted stock' : '1/' + (3 ** (src - 1)) + ' of stock') + ' in the dilution plate; the assay well dilutes it further.'];
     }
     return a.s === 'D2' && b.s === 'B2' ? additions[name]?.[a.w] : null;
   }
@@ -117,8 +117,8 @@
   function phaseStatus(record, step) {
     if (record.kind !== 'flex') return 'Simulation only.';
     if (step.st === 'not run') return 'Planned. The run stopped before this command.';
-    if (step.st === 'failed') return 'Attempted on the Flex. The command failed.';
-    if (step.st === 'succeeded') return 'The Flex log records a successful command.';
+    if (step.st === 'failed') return 'The Flex log marks this command as failed: it was cancelled when the run was stopped.';
+    if (step.st === 'succeeded') return 'The Flex log marks this command as succeeded: the motion, not a check of the liquid.';
     return 'Physical command status unavailable.';
   }
 
@@ -148,10 +148,10 @@
         const label = lab?.label || (/tiprack/.test(lab?.uri || '') ? 'tip rack' : 'labware');
         return text('Declare deck layout', 'Register the ' + label + ' in ' + step.s + ' for subsequent commands.');
       }
-      case 'loadPipette': return text('Declare pipette', 'Assign the Flex eight-channel pipette to this protocol.');
+      case 'loadPipette': return text('Declare pipette', 'Assign the Flex 8-channel pipette to this protocol.');
       case 'home': return text('Home the robot', 'Move the axes to their reference position.');
       case 'waitForResume': return text('Operator loading checkpoint', 'Pause for the operator to load and reseat labware before continuing.');
-      case 'pickUpTip': return text('Pick up tips', 'Engage a column of eight tips' + (nextRole ? ' for the next operation (' + nextRole + ').' : '.'));
+      case 'pickUpTip': return text('Pick up tips', 'Engage a column of 8 tips' + (nextRole ? ' for the next operation (' + nextRole + ').' : '.'));
       case 'dropTip': {
         const rack = (record.labware || []).find(l => l.slot === step.s && /tiprack/.test(l.uri || ''));
         return rack ? text('Return tips', 'Return the used tip column to its specified rack location.')

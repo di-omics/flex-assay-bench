@@ -15,8 +15,10 @@ for an Opentrons Flex set up for GPCR cell assays (IP-One, cAMP Gs and Gi, beta-
   liquid handling inside a fixed envelope.
 - **Follow-up bench**: is an unexpected dose response genuine or a handling error?
 
-Walkthrough: <https://di-omics.github.io/flex-assay-bench/walkthrough/>. The first real run is a
-dyed-water serial dilution, so the twin is checked against the robot before any biology.
+Walkthrough: <https://di-omics.github.io/flex-assay-bench/walkthrough/>. The first robot runs were
+dye and water runs of 4 protocols from the six-workflow plan below: IP-One, cAMP Gs, beta-arrestin
+and plasma stability. Next is a dye plate read on a plate reader, so the liquid handling is measured
+before any biology.
 
 The [six-workflow operator plan](https://di-omics.github.io/flex-assay-bench/operator-plan/) includes the IP-One, cAMP, beta-arrestin, plasma, gastric and intestinal stability setups, the protocol downloads, and a checklist for the first physical dry run.
 
