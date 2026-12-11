@@ -116,8 +116,8 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--rule)}
 </head>
 <body>
 <header class="band"><div class="wrap">
-<h1>Flex sim-to-real twins</h1>
-<p class="lede">In one bench session, I took four liquid-handling workflows for a GPCR peptide screen from simulation onto an Opentrons Flex. Food dye stood in for the peptide, and water stood in for cells, reagents and plasma. Pick an assay to follow a transfer from the protocol to its well on the plate.</p>
+<h1>Can a Flex run the liquid handling for a GPCR peptide screen in one afternoon?</h1>
+<p class="lede">We started with an 11-point dose series for IP-One, cAMP Gs and beta-arrestin recruitment. The first IP-One attempt started at 3:40 p.m. A corrected IP-One protocol finished 71 minutes later. By 6:53 p.m., the Flex had completed the liquid-handling rehearsals for all three. Choose a protocol below to follow a transfer from simulation to its well on the real deck.</p>
 </div></header>
 <nav class="band" aria-label="Protocols"><div class="wrap tabs" id="tabs" role="tablist"></div></nav>
 <main>
@@ -149,6 +149,11 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--rule)}
 <h2 class="plate-title">Plate map</h2><p class="plate-guide" id="plate-guide"></p>
 <div class="maps" id="maps"></div>
 <p class="key">Dot size follows commanded volume. Blue indicates water and violet indicates dye on a log scale. Outlines mark wells under the eight tips. The map assumes ideal mixing and complete delivery.</p>
+</div></section>
+<section class="band"><div class="wrap"><h2>How quickly did the simulation transfer to the bench?</h2>
+<p class="lede">The filmed cAMP Gs rehearsal started about 6 minutes 33 seconds after its matching local simulation finished. The physical run finished about 33 minutes after simulation. Both used the same protocol file and settings. These intervals compare the computer and robot clocks, whose offset was not independently checked.</p>
+<p class="lede">The Flex logs give us a hardware clock. From the first IP-One start to the end of beta-arrestin dosing was 3 hours 13 minutes, including pauses, retries and deck changes. The shortened plasma stability rehearsal finished at 7:10 p.m., 3 hours 30 minutes after the first start. Protocol development and simulation began earlier.</p>
+<p class="lede">For the next assay, start the clock when the simulation and plate map are ready. Record the first physical attempt, the first completed run and the first plate that passes an independent measurement. Save the parameter changes and video with each attempt. That gives us a repeatable measure of how long it takes to turn a simulation into usable data.</p>
 </div></section>
 <section class="band"><div class="wrap"><h2>Where this fits in a peptide screen</h2><div class="case-copy">
 <div><h3>From a designed sequence to a shortlist</h3><p>After synthesis, a peptide designed for a GPCR can enter an 11-point concentration series. Select a pathway the receptor couples to and include a known agonist and vehicle. Compare functional potency (EC50) and maximal response (Emax) with the reference. Direct binding or receptor occupancy needs a separate measurement.</p></div>
