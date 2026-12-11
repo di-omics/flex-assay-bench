@@ -197,7 +197,7 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--rule)}
 <section class="band"><div class="wrap">
 <h2>All runs on the Flex</h2>
 <div class="case-copy"><div><h3>How the 5 runs filmed by both cameras were started</h3><p>I loaded the deck and the liquids by hand. Each run was then started and resumed from a Python script through PyLabRobot's connection to the Flex's HTTP API, with no click in the Opentrons App. The files were ordinary Opentrons protocols, and the Flex's own engine ran every command. That script is not in this repo; the repo's own plr_flex runner is still untested on hardware.</p></div>
-<div><h3>What the cameras show</h3><p>The Flex's deck camera recorded 7 runs, and 5 of them also have a GoPro view. The clips under the twin are the deck camera's view of those 5, cropped to the deck, at 8&times; with still stretches cut. The GoPro view is not on this page. Video shows that the steps ran, not how much liquid moved.</p></div></div><br>
+<div><h3>What the cameras show</h3><p>The Flex's deck camera recorded 7 runs, and 5 of them also have a GoPro view. The clips under the twin are the deck camera's view of those 5, cropped to the deck, at 8&times; with still stretches cut. In the IP-One clip, a card stands in for about 5 s the camera did not record. The GoPro view is not on this page. Video shows that the steps ran, not how much liquid moved.</p></div></div><br>
 <div class="figs" id="figs"></div>
 <div class="scroll"><table class="runs" id="runs"></table></div>
 <p class="sub" id="timing" style="margin-top:14px"></p>
@@ -211,7 +211,7 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--rule)}
 <div><h2>Caveats</h2><ul>
 <li>Positions come from the Opentrons deck and labware definitions plus the offsets stored on the robot. The calibration probe would not seat, so no fresh position check was run.</li>
 <li>Liquid levels assume flat-bottomed wells and full delivery of each requested volume.</li>
-<li>Camera times on the step card are positions in the full-length recordings, which are not in this repo: deck camera time is the command's start minus the recording's start; GoPro time adds an offset fitted by matching pipette motion in the 2 recordings, good to about 1 to 2.5 s.</li>
+<li>Camera times on the step card and in the command table are positions in the full-length recordings, which are not in this repo: deck camera time is the command's start minus the recording's start; GoPro time adds an offset fitted by matching pipette motion in the 2 recordings, good to about 1 to 2.5 s.</li>
 <li>Gastric and intestinal never ran: their twins simulate the corrected plasma file with the matrix switched. cAMP Gi has only the published plan.</li>
 <li>The 7 minutes from simulation to the cAMP Gs start compare the laptop's clock with the robot's. Their offset was not checked.</li>
 </ul></div>
@@ -736,7 +736,7 @@ function stepsTable() {
     let row = `<td class="n">${s.i + 1}</td><td>${esc(what)}</td><td>${esc(where)}</td><td class="n">${s.h != null ? num(s.h, 2) : ''}</td><td class="n">${s.p ? num(s.p, 2) : ''}</td>`;
     if (flex) {
       const sim = !s.ran ? 'not run' : s.m ? 'same' : 'differs';
-      const gp = s.ran && cam.gopro_file ? mmss(s.a + cam.flex_lag + cam.gopro_offset) : '';
+      const gt = s.ran && cam.gopro_file ? s.a + cam.flex_lag + cam.gopro_offset : -1, gp = gt >= 0 ? mmss(gt) : '';
       row += `<td class="n">${s.ran ? clock(r.t0s + s.a) : ''}</td><td class="n">${s.ran ? num(s.b - s.a, 2) : ''}</td><td class="n">${s.e != null ? num(s.e, 2) : ''}</td><td>${sim}</td><td class="n">${gp}</td>`;
     } else row += `<td class="n">${s.e != null ? num(s.e, 2) : ''}</td>`;
     h += `<tr data-i="${s.i}" tabindex="-1" class="${flex && !s.ran ? 'off' : ''}">${row}</tr>`;

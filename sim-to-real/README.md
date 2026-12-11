@@ -35,8 +35,9 @@ full-length camera recordings. Wells fill with dye and water as the run goes.
 4. The real runs tuned the twin: its time model is fitted on the robot's logs and predicts each
    finished run's motion time within 13% on runs it did not see.
 5. The last mile is the liquid: delivered volumes were not measured. Next: the same files with
-   rhodamine B as the dye, read on a plate reader, so the twin's liquid model and the RL policy
-   (`docs/rl_bridge.md`) can be tuned on measured plates.
+   rhodamine B as the dye, read on a plate reader, so the twin's liquid model can be tuned on
+   measured plates, and then the RL policy (`docs/rl_bridge.md`), which has picked pipetting
+   settings only in simulation so far.
 
 ## What the runs show
 
@@ -93,4 +94,4 @@ full-length camera recordings. Wells fill with dye and water as the run goes.
 
 To view the page locally, from the repo root: `python -m http.server 8000`, then open
 `http://localhost:8000/sim-to-real/`. That server cannot seek inside a video file, so the footage
-plays there but does not follow the twin; the published page does both.
+may not play there and does not follow the twin; the published page does both.
