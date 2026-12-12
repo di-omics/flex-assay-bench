@@ -26,6 +26,9 @@ The [sim-to-real twins](https://di-omics.github.io/flex-assay-bench/sim-to-real/
 water runs of that plan on a 3D Flex, each run next to its simulation, command by command
 ([sim-to-real/](sim-to-real/)).
 
+The [3D-printed microplate tilt cradle](hardware/plate-tilt/) is a fixture for testing tilted
+media aspiration on the Flex. The design includes a printable STL, editable CAD, and a 3D assembly.
+
 ## Status
 
 - All 10 protocols pass `opentrons_simulate` (opentrons 10.1.0). None of these 10 has run on a robot yet.
