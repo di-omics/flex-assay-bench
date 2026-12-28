@@ -33,7 +33,7 @@ def plate_frame(shape):
 
 
 def support_pad(cx, cy, dx, dy, above_seat):
-    """Shift a rounded post outward only above the shoe; limit the cantilever to 45°."""
+    """Shift a rounded post outward only above the shoe; limit the cantilever to 45 degrees."""
     root_x = min(max(cx, -LENGTH/2 + 1.55 + dx/2), LENGTH/2 - 1.55 - dx/2)
     root_y = min(max(cy, -WIDTH/2 + 1.55 + dy/2), WIDTH/2 - 1.55 - dy/2)
     shift = abs(cx-root_x) + abs(cy-root_y)
